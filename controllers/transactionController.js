@@ -84,6 +84,20 @@ const deleteTransaction = asyncHandler(async (req, res) => {
   //   }
   // });
   const { selected } = req.body;
+  //Only allow deleting transactions that belong to the user's own portfolio.
+  const ids = [...new Set(selected.map((t) => String(t.id)))];
+  const portfolio = await Portfolio.findOne({ user: req.user.id });
+  const ownedCount = portfolio
+    ? await Transaction.countDocuments({
+        _id: { $in: ids },
+        portfolio: portfolio.id,
+      })
+    : 0;
+  if (ownedCount !== ids.length) {
+    res.status(404);
+    throw new Error("Transaction not found");
+  }
+
   const removalPromises = selected.map(async (t) => {
     const transaction = await Transaction.findById(t.id);
     if (transaction) {
@@ -96,6 +110,10 @@ const deleteTransaction = asyncHandler(async (req, res) => {
 
   try {
     await Promise.all(removalPromises);
+    await Portfolio.updateOne(
+      { _id: portfolio.id },
+      { $pull: { transactions: { transaction: { $in: ids } } } }
+    );
     res.json({ message: "Transactions removed" });
   } catch (error) {
     // Handle any errors that occurred during removal
