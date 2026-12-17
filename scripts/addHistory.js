@@ -2,6 +2,9 @@ import Portfolio from "../models/portfolioModel.js";
 import Asset from "../models/assetModel.js";
 import Transaction from "../models/transactionModel.js";
 
+//Returns 0 instead of NaN or Infinity if there is nothing to compare to.
+const percentage = (change, base) => (base ? (change / base) * 100 : 0);
+
 const calculateCurrentPortfolio = async (portfolio) => {
   const p = portfolio;
 
@@ -18,15 +21,22 @@ const calculateCurrentPortfolio = async (portfolio) => {
 
   for (const ass of p.assets) {
     const asset = await Asset.findById(ass.asset);
+    if (!Number.isFinite(asset?.priceInEur)) {
+      throw new Error(`Price in EUR is missing for ${ass.ticker}`);
+    }
+    const spentInEur = ass.spentInEur ?? 0;
     let prevPrice;
     if (asset.type !== "Cryptocurrency") {
       // console.log(ass.name + " " + ass.spentInEur);
       value += ass.sharesAmount * asset.priceInEur;
-      expense += ass.spentInEur;
+      expense += spentInEur;
       //Previous day value calc
       const currentDate = new Date().toISOString().slice(0, 10); // Extract YYYY-MM-DD part
       if (asset.marketState !== "REGULAR") {
-        if (asset.regularMarketTime.toISOString().slice(0, 10) < currentDate) {
+        if (
+          !asset.regularMarketTime ||
+          asset.regularMarketTime.toISOString().slice(0, 10) < currentDate
+        ) {
           //If market is CLOSED and the last timestamp is not from today, then give regular price.
           prevPrice = asset.priceInEur;
         } else {
@@ -36,23 +46,22 @@ const calculateCurrentPortfolio = async (portfolio) => {
       } else {
         prevPrice = asset.regularMarketPreviousCloseInEur;
       }
-      valuePreviousClose += ass.sharesAmount * prevPrice;
+      valuePreviousClose += ass.sharesAmount * (prevPrice ?? asset.priceInEur);
     }
 
     valueWithCrypto += ass.sharesAmount * asset.priceInEur;
-    expenseWithCrypto += ass.spentInEur;
+    expenseWithCrypto += spentInEur;
   }
-  portfolioYield = ((value - expense) / expense) * 100;
-  console.log(valuePreviousClose);
+  portfolioYield = percentage(value - expense, expense);
   //Need dividends, profitWithDividends
   const transactions = await Transaction.find({ portfolio: p.id });
   const dividends = transactions.filter((t) => t.type === "Dividend");
   const dividendsReceived = dividends.reduce(
     (acc, div) => {
       if (div.date.getFullYear() === currentYear) {
-        acc.thisYear += div.profit;
+        acc.thisYear += div.profit || 0;
       }
-      acc.total += div.profit;
+      acc.total += div.profit || 0;
       return acc;
     },
     { total: 0, thisYear: 0 }
@@ -65,15 +74,13 @@ const calculateCurrentPortfolio = async (portfolio) => {
       .slice(-1)[0];
 
     //Annual yield calculation taken from https://taavi.golive.ee/investori-kasiraamat/kuidas-arvutada-tootlust/
-    annualYield =
-      ((value -
-        (lastYearHistory?.worth +
-          (expense - lastYearHistory?.expenses) -
-          dividendsReceived.thisYear)) /
-        (lastYearHistory.worth +
-          (expense - lastYearHistory?.expenses) -
-          dividendsReceived.thisYear)) *
-      100;
+    if (lastYearHistory) {
+      const base =
+        lastYearHistory.worth +
+        (expense - lastYearHistory.expenses) -
+        dividendsReceived.thisYear;
+      annualYield = percentage(value - base, base);
+    }
   }
   const profit = value - expense;
 
@@ -91,65 +98,72 @@ const calculateCurrentPortfolio = async (portfolio) => {
   };
 };
 
-const runCalculationsAndUpdatePortfolio = async () => {
+const updatePortfolio = async (portfolio) => {
   const currentDate = new Date();
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
+  const calculations = await calculateCurrentPortfolio(portfolio);
 
-  try {
-    const portfolios = await Portfolio.find();
+  //Add portfolio totals
+  portfolio.performance.value = calculations.value;
+  portfolio.performance.expenses = calculations.expense;
+  portfolio.performance.dividends = calculations.dividends;
+  portfolio.performance.valueWithCrypto = calculations.valueWithCrypto;
+  portfolio.performance.expensesWithCrypto = calculations.expenseWithCrypto;
+  portfolio.performance.valuePreviousClose = calculations.valuePreviousClose;
 
-    for (const portfolio of portfolios) {
-      let monthExists = false;
-      const portfolioCalculations = await calculateCurrentPortfolio(portfolio);
-      //Add portfolio totals
-      portfolio.performance.value = portfolioCalculations.value;
-      portfolio.performance.expenses = portfolioCalculations.expense;
-      portfolio.performance.dividends = portfolioCalculations.dividends;
-      portfolio.performance.valueWithCrypto =
-        portfolioCalculations.valueWithCrypto;
-      portfolio.performance.expensesWithCrypto =
-        portfolioCalculations.expenseWithCrypto;
-      portfolio.performance.valuePreviousClose =
-        portfolioCalculations.valuePreviousClose;
-      if (portfolio.history.length) {
-        for (const history of portfolio.history) {
-          const historyItemDate = new Date(history.date);
-          const historyItemYear = historyItemDate.getFullYear();
-          const historyItemMonth = historyItemDate.getMonth();
-
-          if (historyItemYear === year && historyItemMonth === month) {
-            monthExists = true;
-            // Update history with the latest info
-            history.date = currentDate;
-            history.worth = portfolioCalculations.value;
-            history.expenses = portfolioCalculations.expense;
-            history.yield = portfolioCalculations.portfolioYield;
-            history.annualYield = portfolioCalculations.annualYield;
-            history.profit = portfolioCalculations.profit;
-            history.dividends = portfolioCalculations.dividendsThisYear;
-          }
-        }
-        if (!monthExists) {
-          const newHistoryItem = {
-            date: currentDate,
-            year: year,
-            worth: portfolioCalculations.value,
-            expenses: portfolioCalculations.expense,
-            yield: portfolioCalculations.portfolioYield,
-            annualYield: portfolioCalculations.annualYield,
-            profit: portfolioCalculations.profit,
-          };
-          portfolio.history.push(newHistoryItem);
-        }
-        // Save the changes to the portfolio document
-        await portfolio.save();
-      }
-    }
-  } catch (error) {
-    console.error(error);
-    // Handle errors here
+  const historyItem = {
+    date: currentDate,
+    year: year,
+    worth: calculations.value,
+    expenses: calculations.expense,
+    yield: calculations.portfolioYield,
+    annualYield: calculations.annualYield,
+    profit: calculations.profit,
+    dividends: calculations.dividendsThisYear,
+  };
+  const currentMonthItems = portfolio.history.filter((h) => {
+    const date = new Date(h.date);
+    return date.getFullYear() === year && date.getMonth() === month;
+  });
+  if (currentMonthItems.length) {
+    // Update history with the latest info
+    currentMonthItems.forEach((h) => h.set(historyItem));
+  } else if (portfolio.assets.length) {
+    portfolio.history.push(historyItem);
   }
+
+  // Save the changes to the portfolio document
+  await portfolio.save();
 };
 
-export { runCalculationsAndUpdatePortfolio, calculateCurrentPortfolio };
+//Updates run one at a time. Simultaneous updates could otherwise both add a
+//history item for the same month.
+let queue = Promise.resolve();
+const updatePortfolios = (filter) => {
+  queue = queue.then(async () => {
+    try {
+      const portfolios = await Portfolio.find(filter);
+      for (const portfolio of portfolios) {
+        //A problem with one portfolio must not stop updating the others.
+        try {
+          await updatePortfolio(portfolio);
+        } catch (error) {
+          console.error(`Portfolio ${portfolio.id} not updated:`, error);
+        }
+      }
+    } catch (error) {
+      console.error(error);
+    }
+  });
+  return queue;
+};
+
+const runCalculationsAndUpdatePortfolio = () => updatePortfolios({});
+const updateUserPortfolio = (userId) => updatePortfolios({ user: userId });
+
+export {
+  runCalculationsAndUpdatePortfolio,
+  updateUserPortfolio,
+  calculateCurrentPortfolio,
+};

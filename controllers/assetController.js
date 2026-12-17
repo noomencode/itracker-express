@@ -1,5 +1,8 @@
 import asyncHandler from "express-async-handler";
 import Asset from "../models/assetModel.js";
+import Portfolio from "../models/portfolioModel.js";
+import Transaction from "../models/transactionModel.js";
+import Watchlist from "../models/watchlistModel.js";
 import YahooFinance from "yahoo-finance2";
 import { region, calculatePrices, assetItem } from "../utils/assetFunctions.js";
 import { runCalculationsAndUpdatePortfolio } from "../scripts/addHistory.js";
@@ -78,6 +81,17 @@ const addAsset = asyncHandler(async (req, res) => {
 // @access  Private
 
 const deleteAsset = asyncHandler(async (req, res) => {
+  //Assets are shared between all users.
+  const inUse = await Promise.all([
+    Portfolio.exists({ "assets.asset": req.params.id }),
+    Watchlist.exists({ "assets.asset": req.params.id }),
+    Transaction.exists({ asset: req.params.id }),
+  ]);
+  if (inUse.some(Boolean)) {
+    res.status(409);
+    throw new Error("Asset is in use and cannot be removed");
+  }
+
   const asset = await Asset.findById(req.params.id);
   if (asset) {
     await asset.remove();
@@ -98,6 +112,7 @@ const getSingleQuote = asyncHandler(async (req, res) => {
     res.json(quote);
   } else {
     res.status(404);
+    throw new Error("Quote not found");
   }
 });
 
@@ -155,7 +170,6 @@ const getQuotes = asyncHandler(async (req, res) => {
         } else {
           console.log("Invalid asset data");
         }
-        runCalculationsAndUpdatePortfolio();
       } catch (error) {
         console.warn(
           `Skipping yf.quote("${asset.ticker}"): [${error.name}] ${error.message}`
@@ -164,6 +178,7 @@ const getQuotes = asyncHandler(async (req, res) => {
     });
 
     await Promise.all(promises);
+    await runCalculationsAndUpdatePortfolio();
     res.status(200).json({ message: "Quotes updated successfully" });
   } catch (error) {
     console.error("Error fetching quotes:", error);
