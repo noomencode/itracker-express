@@ -74,11 +74,9 @@ const addPerformanceHistory = asyncHandler(async (req, res) => {
     yieldWithDividends: yieldWithDividends,
   };
   portfolio.history.push(history);
-  portfolio.save(function (err) {
-    if (err) return console.log(err);
-    res.status(201).json(`Performance history added to portfolio.`);
-    console.log(portfolio);
-  });
+  await portfolio.save();
+  res.status(201).json(`Performance history added to portfolio.`);
+  console.log(portfolio);
 });
 
 // @desc    Add asset to portfolio
@@ -133,14 +131,11 @@ const addAssetToPortfolio = asyncHandler(async (req, res) => {
 const deleteAssetFromPortfolio = asyncHandler(async (req, res) => {
   const { selected } = req.body;
   const portfolio = await Portfolio.findOne({ user: req.user.id });
-  selected.forEach(async (a) => {
-    const asset = await portfolio.assets.id(a.id);
-    await asset.remove();
-  });
-  portfolio.save(function (err) {
-    if (err) return console.log(err);
-    res.status(201).json(`Asset(s) deleted successfully from portfolio.`);
-  });
+  for (const a of selected) {
+    portfolio.assets.id(a.id).deleteOne();
+  }
+  await portfolio.save();
+  res.status(201).json(`Asset(s) deleted successfully from portfolio.`);
 });
 
 // @desc    Edit asset in portfolio
@@ -163,11 +158,9 @@ const editPortfolioAsset = asyncHandler(async (req, res) => {
   asset.customType = customType ? customType : asset.customType;
   asset.profit = newProfit ? newProfit : asset.profit;
 
-  portfolio.save(function (err) {
-    if (err) return console.log(err);
-    res.status(201).json(`Asset updated successfully`);
-    console.log(asset);
-  });
+  await portfolio.save();
+  res.status(201).json(`Asset updated successfully`);
+  console.log(asset);
 });
 
 // @desc    Add goals to portfolio
@@ -214,11 +207,9 @@ const editPortfolioGoals = asyncHandler(async (req, res) => {
   goal.valueGrowth = valueGrowth ?? goal.valueGrowth;
   goal.investments = investments ?? goal.investments;
 
-  portfolio.save(function (err) {
-    if (err) return console.log(err);
-    res.status(201).json(`Goals updated successfully`);
-    console.log(goal);
-  });
+  await portfolio.save();
+  res.status(201).json(`Goals updated successfully`);
+  console.log(goal);
 });
 
 export {

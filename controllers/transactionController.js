@@ -31,10 +31,9 @@ const addTransaction = asyncHandler(async (req, res) => {
     });
     if (transaction) {
       portfolio.transactions.push({ transaction: transaction.id });
-      portfolio.save(() => {
-        res.status(201);
-        res.send("Transaction successfully added to portfolio.");
-      });
+      await portfolio.save();
+      res.status(201);
+      res.send("Transaction successfully added to portfolio.");
     } else {
       res.status(400);
       res.send("Something went wrong. Transaction not added to portfolio.");
@@ -87,7 +86,7 @@ const deleteTransaction = asyncHandler(async (req, res) => {
   const removalPromises = selected.map(async (t) => {
     const transaction = await Transaction.findById(t.id);
     if (transaction) {
-      await transaction.remove();
+      await transaction.deleteOne();
     } else {
       res.status(404);
       throw new Error("Transaction not found");
@@ -121,11 +120,9 @@ const editTransaction = asyncHandler(async (req, res) => {
     ? expenseInEur
     : transaction.expenseInEur;
 
-  transaction.save(function (err) {
-    if (err) return console.log(err);
-    res.status(204).json(`Transaction updated successfully`);
-    console.log(transaction);
-  });
+  await transaction.save();
+  res.status(204).json(`Transaction updated successfully`);
+  console.log(transaction);
 });
 
 export { addTransaction, getTransactions, deleteTransaction, editTransaction };

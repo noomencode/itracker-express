@@ -99,14 +99,11 @@ const addAssetToWatchlist = asyncHandler(async (req, res) => {
 const deleteAssetFromWatchlist = asyncHandler(async (req, res) => {
   const { selected } = req.body;
   const watchlist = await Watchlist.findOne({ user: req.user.id });
-  selected.forEach(async (a) => {
-    const asset = await watchlist.assets.id(a.id);
-    await asset.remove();
-  });
-  watchlist.save(function (err) {
-    if (err) return console.log(err);
-    res.status(204).json(`Asset(s) deleted successfully from watchlist.`);
-  });
+  for (const a of selected) {
+    watchlist.assets.id(a.id).deleteOne();
+  }
+  await watchlist.save();
+  res.status(204).json(`Asset(s) deleted successfully from watchlist.`);
 });
 
 // @desc    Edit asset in watchlist
@@ -122,11 +119,9 @@ const editWatchlistAsset = asyncHandler(async (req, res) => {
   asset.comment = comment ? comment : asset.comment;
   asset.targetPrice = targetPrice ? targetPrice : asset.targetPrice;
 
-  watchlist.save(function (err) {
-    if (err) return console.log(err);
-    res.status(204).json(`Asset updated successfully`);
-    console.log(asset);
-  });
+  await watchlist.save();
+  res.status(204).json(`Asset updated successfully`);
+  console.log(asset);
 });
 
 export {

@@ -72,15 +72,10 @@ const updateAsset = async () => {
     }
 
     //Save the updated assets back to the portfolio
-    updatedAssets.forEach((ass) => {
-      ass.save(function (err) {
-        if (err) {
-          console.log(err);
-        } else {
-          console.log(ass);
-        }
-      });
-    });
+    for (const ass of updatedAssets) {
+      await ass.save();
+      console.log(ass);
+    }
 
     // Save the updated portfolio
     await portfolio.save();
