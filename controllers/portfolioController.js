@@ -60,8 +60,16 @@ const createPortfolio = asyncHandler(async (req, res) => {
 // @access  Private
 
 const addPerformanceHistory = asyncHandler(async (req, res) => {
-  const { date, worth, expenses, portfolioYield, dividends, realProfit } =
-    req.body;
+  const {
+    date,
+    worth,
+    expenses,
+    portfolioYield,
+    dividends,
+    profit,
+    profitWithDividends,
+    yieldWithDividends,
+  } = req.body;
   const portfolio = await Portfolio.findOne({ user: req.user.id });
   const history = {
     date: date,

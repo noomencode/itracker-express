@@ -108,9 +108,25 @@ const deleteTransaction = asyncHandler(async (req, res) => {
 // @access  Private
 
 const editTransaction = asyncHandler(async (req, res) => {
-  const { date, id, type, sharesAmount, price, expense, expenseInEur } =
-    req.body;
-  const transaction = await Transaction.findById(id);
+  const {
+    date,
+    id,
+    type,
+    sharesAmount,
+    price,
+    profit,
+    expense,
+    expenseInEur,
+  } = req.body;
+  //Only allow editing transactions that belong to the user's own portfolio.
+  const portfolio = await Portfolio.findOne({ user: req.user.id });
+  const transaction =
+    portfolio &&
+    (await Transaction.findOne({ _id: id, portfolio: portfolio.id }));
+  if (!transaction) {
+    res.status(404);
+    throw new Error("Transaction not found");
+  }
   transaction.date = date ? date : transaction.date;
   transaction.type = type ? type : transaction.type;
   transaction.amount = sharesAmount ? sharesAmount : transaction.amount;
