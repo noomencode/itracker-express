@@ -88,11 +88,9 @@ const addPerformanceHistory = asyncHandler(async (req, res) => {
     yieldWithDividends: yieldWithDividends,
   };
   portfolio.history.push(history);
-  portfolio.save(function (err) {
-    if (err) return console.log(err);
-    res.status(201).json(`Performance history added to portfolio.`);
-    console.log(portfolio);
-  });
+  await portfolio.save();
+  res.status(201).json(`Performance history added to portfolio.`);
+  console.log(portfolio);
 });
 
 // @desc    Add asset to portfolio
@@ -275,11 +273,9 @@ const editPortfolioGoals = asyncHandler(async (req, res) => {
   goal.valueGrowth = valueGrowth ?? goal.valueGrowth;
   goal.investments = investments ?? goal.investments;
 
-  portfolio.save(function (err) {
-    if (err) return console.log(err);
-    res.status(201).json(`Goals updated successfully`);
-    console.log(goal);
-  });
+  await portfolio.save();
+  res.status(201).json(`Goals updated successfully`);
+  console.log(goal);
 });
 
 export {

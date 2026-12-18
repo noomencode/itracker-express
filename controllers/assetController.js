@@ -94,7 +94,7 @@ const deleteAsset = asyncHandler(async (req, res) => {
 
   const asset = await Asset.findById(req.params.id);
   if (asset) {
-    await asset.remove();
+    await asset.deleteOne();
     res.json({ message: "Asset removed" });
   } else {
     res.status(404);
