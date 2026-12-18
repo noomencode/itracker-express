@@ -215,6 +215,17 @@ const getCurrencyRate = asyncHandler(async (req, res) => {
   const asset = await Asset.findOne({ ticker: req.params.ticker });
   if (asset) {
     res.json(asset);
+    return;
+  }
+  //Rate is not stored yet, for example in a new database.
+  let quote;
+  try {
+    quote = await yahooFinance.quote(req.params.ticker);
+  } catch (error) {
+    console.warn(`Currency rate ${req.params.ticker}: ${error.message}`);
+  }
+  if (quote?.regularMarketPrice) {
+    res.json({ ticker: req.params.ticker, price: quote.regularMarketPrice });
   } else {
     res.status(404);
     throw new Error("Asset not found");
