@@ -15,7 +15,6 @@ const calculateCurrentPortfolio = async (portfolio) => {
   let expenseWithCrypto = 0;
   let annualYield = 0;
   // let annualYieldWithCrypto = 0;
-  let portfolioYield = 0;
 
   const currentYear = new Date().getFullYear();
 
@@ -52,20 +51,25 @@ const calculateCurrentPortfolio = async (portfolio) => {
     valueWithCrypto += ass.sharesAmount * asset.priceInEur;
     expenseWithCrypto += spentInEur;
   }
-  portfolioYield = percentage(value - expense, expense);
   //Need dividends, profitWithDividends
   const transactions = await Transaction.find({ portfolio: p.id });
-  const dividends = transactions.filter((t) => t.type === "Dividend");
-  const dividendsReceived = dividends.reduce(
-    (acc, div) => {
-      if (div.date.getFullYear() === currentYear) {
-        acc.thisYear += div.profit || 0;
-      }
-      acc.total += div.profit || 0;
-      return acc;
-    },
-    { total: 0, thisYear: 0 }
-  );
+  const sumByType = (type, field) =>
+    transactions
+      .filter((t) => t.type === type)
+      .reduce(
+        (acc, t) => {
+          if (t.date.getFullYear() === currentYear) {
+            acc.thisYear += t[field] || 0;
+          }
+          acc.total += t[field] || 0;
+          return acc;
+        },
+        { total: 0, thisYear: 0 }
+      );
+  const dividendsReceived = sumByType("Dividend", "profit");
+  //Profit from sales stays in the totals after a holding is deleted.
+  const realized = sumByType("Sell", "profit");
+  const soldCost = sumByType("Sell", "costInEur");
   if (p.history.length) {
     // const lastYearHistory = p.history[p.history.length - 2];
 
@@ -79,10 +83,10 @@ const calculateCurrentPortfolio = async (portfolio) => {
         lastYearHistory.worth +
         (expense - lastYearHistory.expenses) -
         dividendsReceived.thisYear;
-      annualYield = percentage(value - base, base);
+      annualYield = percentage(value + realized.thisYear - base, base);
     }
   }
-  const profit = value - expense;
+  const profit = value - expense + realized.total;
 
   return {
     value: value.toFixed(2),
@@ -90,7 +94,10 @@ const calculateCurrentPortfolio = async (portfolio) => {
     valuePreviousClose: valuePreviousClose,
     expense: expense.toFixed(2),
     expenseWithCrypto: expenseWithCrypto.toFixed(2),
-    portfolioYield: portfolioYield.toFixed(2),
+    portfolioYield: percentage(profit, expense + soldCost.total).toFixed(2),
+    realizedProfit: realized.total.toFixed(2),
+    realizedProfitThisYear: realized.thisYear.toFixed(2),
+    soldCost: soldCost.total.toFixed(2),
     annualYield: annualYield.toFixed(2),
     profit: profit.toFixed(2),
     dividends: dividendsReceived.total.toFixed(2),
@@ -108,6 +115,10 @@ const updatePortfolio = async (portfolio) => {
   portfolio.performance.value = calculations.value;
   portfolio.performance.expenses = calculations.expense;
   portfolio.performance.dividends = calculations.dividends;
+  portfolio.performance.realizedProfit = calculations.realizedProfit;
+  portfolio.performance.realizedProfitThisYear =
+    calculations.realizedProfitThisYear;
+  portfolio.performance.soldCost = calculations.soldCost;
   portfolio.performance.valueWithCrypto = calculations.valueWithCrypto;
   portfolio.performance.expensesWithCrypto = calculations.expenseWithCrypto;
   portfolio.performance.valuePreviousClose = calculations.valuePreviousClose;
@@ -120,6 +131,7 @@ const updatePortfolio = async (portfolio) => {
     yield: calculations.portfolioYield,
     annualYield: calculations.annualYield,
     profit: calculations.profit,
+    realizedProfit: calculations.realizedProfit,
     dividends: calculations.dividendsThisYear,
   };
   const currentMonthItems = portfolio.history.filter((h) => {
@@ -139,9 +151,15 @@ const updatePortfolio = async (portfolio) => {
 
 //Updates run one at a time. Simultaneous updates could otherwise both add a
 //history item for the same month.
+//Changes to holdings use the same queue.
 let queue = Promise.resolve();
-const updatePortfolios = (filter) => {
-  queue = queue.then(async () => {
+const runExclusive = (task) => {
+  const result = queue.then(task);
+  queue = result.catch(() => {});
+  return result;
+};
+const updatePortfolios = (filter) =>
+  runExclusive(async () => {
     try {
       const portfolios = await Portfolio.find(filter);
       for (const portfolio of portfolios) {
@@ -156,13 +174,12 @@ const updatePortfolios = (filter) => {
       console.error(error);
     }
   });
-  return queue;
-};
 
 const runCalculationsAndUpdatePortfolio = () => updatePortfolios({});
 const updateUserPortfolio = (userId) => updatePortfolios({ user: userId });
 
 export {
+  runExclusive,
   runCalculationsAndUpdatePortfolio,
   updateUserPortfolio,
   calculateCurrentPortfolio,
