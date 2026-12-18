@@ -116,73 +116,60 @@ const getSingleQuote = asyncHandler(async (req, res) => {
   }
 });
 
-//// @desc  Get quotes for assets
-// @Route   Currently not a API route
-// @access  Private
+//Prices are refreshed at most once in this time, however often they are asked for.
+const QUOTE_REFRESH_INTERVAL = 5 * 60 * 1000;
+let lastQuoteRefresh = 0;
+let quoteRefresh = null;
 
-// const getQuotes = asyncHandler(async (req, res) => {
-//   const assets = await Asset.find({});
-
-//   assets.map(async (asset) => {
-//     try {
-//       const result = await yahooFinance.quote(asset.ticker);
-//       //Add price in EUR for USD and SEK assets.
-//       const updatedResult = await calculatePrices(result);
-
-//       const updatedItem = await Asset.findOneAndUpdate(
-//         { ticker: asset.ticker },
-//         assetItem(updatedResult)
-//       );
-//       if (updatedItem) {
-//         console.log(
-//           `${asset.ticker} updated! New price: ${result.regularMarketPrice}, previous day price: ${result.regularMarketPreviousClose}`
-//         );
-//       } else {
-//         console.log("Invalid asset data");
-//       }
-//     } catch (error) {
-//       console.warn(
-//         `Skipping yf.quote("${asset.ticker}"): [${error.name}] ${error.message}`
-//       );
-//       res.status(503);
-//       return;
-//     }
-//   });
-// });
-
-const getQuotes = asyncHandler(async (req, res) => {
-  try {
-    const assets = await Asset.find({});
-    const promises = assets.map(async (asset) => {
+const updateAllQuotes = async () => {
+  const assets = await Asset.find({});
+  await Promise.all(
+    assets.map(async (asset) => {
       try {
         const result = await yahooFinance.quote(asset.ticker);
-        console.log(result);
         const updatedResult = await calculatePrices(result);
-
-        const updatedItem = await Asset.findOneAndUpdate(
+        await Asset.findOneAndUpdate(
           { ticker: asset.ticker },
           assetItem(updatedResult)
         );
-        if (updatedItem) {
-          console.log(
-            `${asset.ticker} updated! New price: ${result.regularMarketPrice}, previous day price: ${result.regularMarketPreviousClose}`
-          );
-        } else {
-          console.log("Invalid asset data");
-        }
       } catch (error) {
         console.warn(
           `Skipping yf.quote("${asset.ticker}"): [${error.name}] ${error.message}`
         );
       }
-    });
+    })
+  );
+  await runCalculationsAndUpdatePortfolio();
+};
 
-    await Promise.all(promises);
-    await runCalculationsAndUpdatePortfolio();
-    res.status(200).json({ message: "Quotes updated successfully" });
+//Returns true if prices were refreshed, false if they are still recent.
+//Requests that come during a refresh wait for the same refresh.
+const refreshQuotes = () => {
+  if (quoteRefresh) return quoteRefresh;
+  if (Date.now() - lastQuoteRefresh < QUOTE_REFRESH_INTERVAL) {
+    return Promise.resolve(false);
+  }
+  //Set before the refresh, so that a failing refresh is not retried at once.
+  lastQuoteRefresh = Date.now();
+  quoteRefresh = updateAllQuotes()
+    .then(() => true)
+    .finally(() => {
+      quoteRefresh = null;
+    });
+  return quoteRefresh;
+};
+
+//// @desc  Refresh prices of all assets, if they are older than 5 minutes
+// @Route   GET /api/assets/getQuotes
+// @access  Private
+
+const getQuotes = asyncHandler(async (req, res) => {
+  try {
+    const refreshed = await refreshQuotes();
+    res.json({ refreshed });
   } catch (error) {
     console.error("Error fetching quotes:", error);
-    res.status(503).json({ error: "Failed to update quotes" });
+    res.status(503).json({ message: "Failed to update quotes" });
   }
 });
 

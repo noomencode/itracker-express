@@ -24,7 +24,9 @@ app.listen(
 );
 app.use(express.json());
 
-app.enable("trust proxy");
+//The app runs behind one proxy on Azure. Trusting only that one keeps the
+//client's address from being faked, which the login limit relies on.
+app.set("trust proxy", 1);
 
 app.use(
   cors({

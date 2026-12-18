@@ -1,5 +1,6 @@
 import asyncHandler from "express-async-handler";
 import User from "../models/userModel.js";
+import Portfolio from "../models/portfolioModel.js";
 import generateToken from "../utils/generateToken.js";
 
 // @desc    Auth user & get token
@@ -57,6 +58,12 @@ const registerUser = asyncHandler(async (req, res) => {
   });
 
   if (user) {
+    //Every user has a portfolio, it is created here.
+    await Portfolio.updateOne(
+      { user: user._id },
+      { $setOnInsert: { user: user._id } },
+      { upsert: true }
+    );
     //req.session.user_id = user._id;
     //await generateToken(res, user._id);
     res.status(201).json({
@@ -90,7 +97,8 @@ const changePassword = asyncHandler(async (req, res) => {
         .status(200)
         .json({ message: "Password changed successfully." });
     } else {
-      return res.status(401).json({
+      //Not 401: the app logs the user out on 401.
+      return res.status(400).json({
         message:
           "Something went wrong. Please check if passwords were entered correctly.",
       });
