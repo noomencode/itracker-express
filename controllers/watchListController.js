@@ -59,12 +59,16 @@ const addAssetToWatchlist = asyncHandler(async (req, res) => {
   const { ticker, name, customType, comment, targetPrice } = req.body;
   const tickerExists = await Watchlist.findOne({
     user: req.user.id,
-    assets: { ticker: ticker },
+    assets: { $elemMatch: { ticker: ticker } },
   });
   if (tickerExists) {
     return res.status(400).json("Asset already in watchlist");
   }
   const asset = await Asset.findOne({ ticker: ticker });
+  if (!asset) {
+    res.status(404);
+    throw new Error("Asset not found");
+  }
   const assetId = asset.id;
   const newAsset = {
     ticker: ticker,
@@ -81,7 +85,9 @@ const addAssetToWatchlist = asyncHandler(async (req, res) => {
       $push: {
         assets: newAsset,
       },
-    }
+    },
+    //New users do not have a watchlist before adding their first asset.
+    { upsert: true, new: true }
   );
   if (watchlist) {
     res.status(201);
@@ -116,7 +122,11 @@ const deleteAssetFromWatchlist = asyncHandler(async (req, res) => {
 const editWatchlistAsset = asyncHandler(async (req, res) => {
   const { name, customType, comment, targetPrice } = req.body;
   const watchlist = await Watchlist.findOne({ user: req.user.id });
-  const asset = await watchlist.assets.id(req.params.id);
+  const asset = await watchlist?.assets.id(req.params.id);
+  if (!asset) {
+    res.status(404);
+    throw new Error("Asset not found");
+  }
   asset.name = name ? name : asset.name;
   asset.customType = customType ? customType : asset.customType;
   asset.comment = comment ? comment : asset.comment;

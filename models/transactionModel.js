@@ -32,8 +32,20 @@ const transactionSchema = mongoose.Schema(
     price: {
       type: Number,
     },
+    //Dividend amount, or profit in EUR for a sale.
     profit: {
       type: Number,
+    },
+    //Purchase cost of sold shares, in the asset's currency and in EUR.
+    cost: {
+      type: Number,
+    },
+    costInEur: {
+      type: Number,
+    },
+    //Holding in the portfolio that this transaction changes.
+    holding: {
+      type: mongoose.Schema.Types.ObjectId,
     },
   },
   {
