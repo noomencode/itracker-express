@@ -20,6 +20,9 @@ const region = (result) => {
   }
 };
 
+//Currencies that Yahoo quotes in 1/100 units.
+const minorCurrencies = { GBp: "GBP", ILA: "ILS", ZAc: "ZAR" };
+
 const calculatePrices = async (result) => {
   if (result.currency === "SEK") {
     const sek_rate = await yahooFinance.quote("SEKEUR=X");
@@ -45,6 +48,18 @@ const calculatePrices = async (result) => {
   } else if (result.currency === "EUR") {
     result.priceInEur = result.regularMarketPrice;
     result.regularMarketPreviousCloseInEur = result.regularMarketPreviousClose;
+  } else if (result.currency) {
+    const currency = minorCurrencies[result.currency] || result.currency;
+    const divider = minorCurrencies[result.currency] ? 100 : 1;
+    const rate = await yahooFinance.quote(`${currency}EUR=X`);
+    result.priceInEur = (
+      (result.regularMarketPrice / divider) *
+      rate.regularMarketPrice
+    ).toFixed(2);
+    result.regularMarketPreviousCloseInEur = (
+      (result.regularMarketPreviousClose / divider) *
+      rate.regularMarketPreviousClose
+    ).toFixed(2);
   }
   return result;
 };
@@ -73,7 +88,7 @@ const assetItem = (result) => {
     regularMarketPreviousClose: result.regularMarketPreviousClose || null,
     regularMarketPreviousCloseInEur: result.regularMarketPreviousCloseInEur,
     regularMarketTime: result.regularMarketTime,
-    marketcap: result.marketcap,
+    marketcap: result.marketCap,
   };
 };
 

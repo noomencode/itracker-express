@@ -1,47 +1,122 @@
 import asyncHandler from "express-async-handler";
-//import session from "express-session";
+import mongoose from "mongoose";
 import Asset from "../models/assetModel.js";
 import Transaction from "../models/transactionModel.js";
 import Portfolio from "../models/portfolioModel.js";
-import YahooFinance from "yahoo-finance2";
-// @desc    Add new transaction
-// @Route   PUT /api/transactions
+import { runExclusive, updateUserPortfolio } from "../scripts/addHistory.js";
+import {
+  HoldingError,
+  toNumber,
+  round,
+  eurRate,
+  ensureOpening,
+  replayHolding,
+} from "../utils/holdings.js";
+
+const TYPES = ["Buy", "Sell", "Dividend"];
+
+const fail = (res, status, message) => {
+  res.status(status);
+  throw new Error(message);
+};
+
+const isEmpty = (value) => value === undefined || value === null || value === "";
+
+//Checks the values of a transaction and calculates the rest.
+const transactionValues = (input, asset, res) => {
+  const { type } = input;
+  if (!TYPES.includes(type)) {
+    fail(res, 400, "Transaction type must be Buy, Sell or Dividend");
+  }
+  const date = new Date(input.date);
+  if (isEmpty(input.date) || Number.isNaN(date.getTime())) {
+    fail(res, 400, "Date is missing or invalid");
+  }
+  if (type === "Dividend") {
+    const profit = toNumber(input.profit);
+    if (profit === undefined) fail(res, 400, "Dividend amount is missing");
+    return { type, date, profit };
+  }
+  const amount = toNumber(input.amount);
+  const expense = toNumber(input.expense);
+  if (!(amount > 0)) fail(res, 400, "Number of shares must be more than 0");
+  if (expense === undefined || expense < 0) {
+    fail(res, 400, "Amount must be 0 or more");
+  }
+  let expenseInEur = toNumber(input.expenseInEur);
+  if (expenseInEur === undefined) {
+    const rate = eurRate(asset);
+    if (!rate) fail(res, 400, "Amount in EUR could not be calculated");
+    expenseInEur = expense * rate;
+  }
+  return {
+    type,
+    date,
+    amount,
+    expense,
+    expenseInEur: round(expenseInEur),
+    price: round(expense / amount, 4),
+  };
+};
+
+//Recalculates a holding from its transactions, with `extra` added or changed
+//and `excludeIds` removed. Returns the transactions that need saving.
+const recalculateHolding = async (holding, extra, excludeIds, res) => {
+  const asset = await Asset.findById(holding.asset);
+  ensureOpening(holding, asset);
+  const skip = [...excludeIds, ...extra.map((t) => t._id)];
+  const stored = await Transaction.find({
+    holding: holding._id,
+    _id: { $nin: skip },
+  });
+  const all = [...stored, ...extra];
+  try {
+    replayHolding(holding, all);
+  } catch (error) {
+    if (error instanceof HoldingError) fail(res, 400, error.message);
+    throw error;
+  }
+  return all.filter((t) => t.isNew || t.isModified());
+};
+
+const saveAll = async (transactions) => {
+  for (const t of transactions) await t.save();
+};
+
+// @desc    Add new transaction, and change the holding by it
+// @Route   POST /api/transactions
 // @access  Private
-const yahooFinance = new YahooFinance();
 
 const addTransaction = asyncHandler(async (req, res) => {
-  const { ticker, date, type, amount, price, profit, expense, expenseInEur } =
-    req.body;
-  const asset = await Asset.findOne({ ticker: ticker });
-  const portfolio = await Portfolio.findOne({
-    user: req.user.id,
-    //user: req.session.user_id,
-  });
-  if (asset && portfolio) {
-    const transaction = await Transaction.create({
-      portfolio: portfolio.id,
-      date: date,
-      asset: asset.id,
-      type: type,
-      amount: amount,
-      price: price,
-      profit: profit,
-      expense: expense,
-      expenseInEur: expenseInEur,
+  const asset = await Asset.findOne({ ticker: req.body.ticker });
+  if (!asset) fail(res, 404, "Asset not found");
+  const values = transactionValues(req.body, asset, res);
+
+  await runExclusive(async () => {
+    const portfolio = await Portfolio.findOne({ user: req.user.id });
+    if (!portfolio) fail(res, 404, "Portfolio not found");
+    const holding = portfolio.assets.find((a) => a.ticker === asset.ticker);
+    if (!holding) fail(res, 404, "Asset is not in your portfolio");
+
+    const transaction = new Transaction({
+      ...values,
+      portfolio: portfolio._id,
+      asset: asset._id,
+      holding: holding._id,
     });
-    if (transaction) {
-      portfolio.transactions.push({ transaction: transaction.id });
+    const changed = await recalculateHolding(holding, [transaction], [], res);
+    await saveAll(changed);
+    portfolio.transactions.push({ transaction: transaction._id });
+    try {
       await portfolio.save();
-      res.status(201);
-      res.send("Transaction successfully added to portfolio.");
-    } else {
-      res.status(400);
-      res.send("Something went wrong. Transaction not added to portfolio.");
+    } catch (error) {
+      await Transaction.deleteOne({ _id: transaction._id });
+      throw error;
     }
-  } else {
-    res.status(400);
-    res.send("Asset or portfolio not found.");
-  }
+  });
+
+  await updateUserPortfolio(req.user.id);
+  res.status(201).json("Transaction successfully added to portfolio.");
 });
 
 // @desc    Get portfolio transactions
@@ -66,63 +141,112 @@ const getTransactions = asyncHandler(async (req, res) => {
   }
 });
 
-// @desc    Delete transaction
+// @desc    Delete transactions, and recalculate the holdings without them
 // @Route   DELETE /api/transactions
 // @access  Private
 
 const deleteTransaction = asyncHandler(async (req, res) => {
-  // const { selected } = req.body;
-  // selected.forEach(async (t) => {
-  //   const transaction = await Transaction.findById(t.id);
-  //   if (transaction) {
-  //     await transaction.remove();
-  //     res.json({ message: "Transaction removed" });
-  //   } else {
-  //     res.status(404);
-  //     throw new Error("Transaction not found");
-  //   }
-  // });
   const { selected } = req.body;
-  const removalPromises = selected.map(async (t) => {
-    const transaction = await Transaction.findById(t.id);
-    if (transaction) {
-      await transaction.deleteOne();
-    } else {
-      res.status(404);
-      throw new Error("Transaction not found");
+  if (!Array.isArray(selected) || !selected.length) {
+    fail(res, 400, "No transactions selected");
+  }
+  const ids = [...new Set(selected.map((t) => String(t?.id)))];
+  if (!ids.every((id) => mongoose.isValidObjectId(id))) {
+    fail(res, 404, "Transaction not found");
+  }
+
+  await runExclusive(async () => {
+    //Only transactions in the user's own portfolio can be deleted.
+    const portfolio = await Portfolio.findOne({ user: req.user.id });
+    const transactions = portfolio
+      ? await Transaction.find({ _id: { $in: ids }, portfolio: portfolio._id })
+      : [];
+    if (transactions.length !== ids.length) {
+      fail(res, 404, "Transaction not found");
     }
+
+    const holdingIds = new Set(
+      transactions.filter((t) => t.holding).map((t) => String(t.holding))
+    );
+    let changed = [];
+    for (const holdingId of holdingIds) {
+      const holding = portfolio.assets.id(holdingId);
+      if (holding) {
+        changed = changed.concat(
+          await recalculateHolding(holding, [], ids, res)
+        );
+      }
+    }
+    await saveAll(changed);
+    await Transaction.deleteMany({ _id: { $in: ids } });
+    portfolio.transactions = portfolio.transactions.filter(
+      (t) => !ids.includes(String(t.transaction))
+    );
+    await portfolio.save();
   });
 
-  try {
-    await Promise.all(removalPromises);
-    res.json({ message: "Transactions removed" });
-  } catch (error) {
-    // Handle any errors that occurred during removal
-    res.status(500).json({ error: error.message });
-  }
+  await updateUserPortfolio(req.user.id);
+  res.json({ message: "Transactions removed" });
 });
 
-// @desc    Edit transaction
+// @desc    Edit transaction, and recalculate the holding
 // @Route   PUT /api/transactions/:id
 // @access  Private
 
 const editTransaction = asyncHandler(async (req, res) => {
-  const { date, id, type, sharesAmount, price, expense, expenseInEur } =
-    req.body;
-  const transaction = await Transaction.findById(id);
-  transaction.date = date ? date : transaction.date;
-  transaction.type = type ? type : transaction.type;
-  transaction.amount = sharesAmount ? sharesAmount : transaction.amount;
-  transaction.price = price ? price : transaction.price;
-  transaction.profit = profit ? profit : transaction.profit;
-  transaction.expense = expense ? expense : transaction.expense;
-  transaction.expenseInEur = expenseInEur
-    ? expenseInEur
-    : transaction.expenseInEur;
+  const body = req.body;
+  const id = req.params.id || body.id;
+  if (!mongoose.isValidObjectId(id)) fail(res, 404, "Transaction not found");
 
-  await transaction.save();
-  res.status(204).json(`Transaction updated successfully`);
-  console.log(transaction);
+  await runExclusive(async () => {
+    //Only transactions in the user's own portfolio can be edited.
+    const portfolio = await Portfolio.findOne({ user: req.user.id });
+    const transaction =
+      portfolio &&
+      (await Transaction.findOne({ _id: id, portfolio: portfolio._id }));
+    if (!transaction) fail(res, 404, "Transaction not found");
+    const asset = await Asset.findById(transaction.asset);
+
+    const pick = (value, old) => (isEmpty(value) ? old : value);
+    const expense = pick(body.expense, transaction.expense);
+    let expenseInEur = pick(body.expenseInEur, undefined);
+    if (expenseInEur === undefined) {
+      //Keep the exchange rate from the time of the transaction.
+      expenseInEur =
+        parseFloat(expense) === transaction.expense
+          ? transaction.expenseInEur
+          : transaction.expense > 0 && transaction.expenseInEur !== undefined
+          ? (expense * transaction.expenseInEur) / transaction.expense
+          : undefined;
+    }
+    const values = transactionValues(
+      {
+        type: pick(body.type, transaction.type),
+        date: pick(body.date, transaction.date),
+        amount: pick(body.sharesAmount, transaction.amount),
+        expense,
+        expenseInEur,
+        profit: pick(body.profit, transaction.profit),
+      },
+      asset,
+      res
+    );
+    transaction.set(values);
+
+    const holding = transaction.holding
+      ? portfolio.assets.id(transaction.holding)
+      : null;
+    if (holding) {
+      await saveAll(await recalculateHolding(holding, [transaction], [], res));
+      await portfolio.save();
+    } else {
+      //Holding was deleted, or the transaction is older than this logic.
+      await transaction.save();
+    }
+  });
+
+  await updateUserPortfolio(req.user.id);
+  res.status(204).end();
 });
 
 export { addTransaction, getTransactions, deleteTransaction, editTransaction };

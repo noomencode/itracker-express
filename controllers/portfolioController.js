@@ -2,6 +2,9 @@ import asyncHandler from "express-async-handler";
 import session from "express-session";
 import Asset from "../models/assetModel.js";
 import Portfolio from "../models/portfolioModel.js";
+import Transaction from "../models/transactionModel.js";
+import { runExclusive, updateUserPortfolio } from "../scripts/addHistory.js";
+import { toNumber } from "../utils/holdings.js";
 
 // @desc    Get current user's portfolio
 // @Route   GET /api/portfolio
@@ -9,11 +12,13 @@ import Portfolio from "../models/portfolioModel.js";
 
 const getPortfolio = asyncHandler(async (req, res) => {
   if (req.user.id) {
+    //Holdings may have changed since the last calculation.
+    await updateUserPortfolio(req.user.id);
     const portfolio = await Portfolio.find({
       user: req.user.id,
     }).populate("assets.asset");
     if (portfolio) {
-      if (portfolio[0].assets.length) {
+      if (portfolio[0]?.assets?.length) {
         res.json(portfolio);
       } else {
         res.status(400).json("No assets found for user.");
@@ -60,11 +65,20 @@ const createPortfolio = asyncHandler(async (req, res) => {
 // @access  Private
 
 const addPerformanceHistory = asyncHandler(async (req, res) => {
-  const { date, worth, expenses, portfolioYield, dividends, realProfit } =
-    req.body;
+  const {
+    date,
+    worth,
+    expenses,
+    portfolioYield,
+    dividends,
+    profit,
+    profitWithDividends,
+    yieldWithDividends,
+  } = req.body;
   const portfolio = await Portfolio.findOne({ user: req.user.id });
   const history = {
     date: date,
+    year: new Date(date).getFullYear(),
     worth: worth,
     expenses: expenses,
     yield: portfolioYield,
@@ -95,6 +109,10 @@ const addAssetToPortfolio = asyncHandler(async (req, res) => {
     return res.status(400).json("Asset already in portfolio");
   }
   const asset = await Asset.findOne({ ticker: ticker });
+  if (!asset) {
+    res.status(404);
+    throw new Error("Asset not found");
+  }
   const assetId = asset.id;
   const newAsset = {
     ticker: ticker,
@@ -104,6 +122,14 @@ const addAssetToPortfolio = asyncHandler(async (req, res) => {
     spentInEur: spentInEur,
     customType: customType,
     asset: assetId,
+    //Transactions change the holding from these values.
+    opening: {
+      sharesAmount: toNumber(sharesAmount) ?? 0,
+      spent: toNumber(spent) ?? 0,
+      spentInEur: toNumber(spentInEur) ?? 0,
+      realizedProfit: 0,
+      profit: 0,
+    },
   };
 
   const portfolio = await Portfolio.findOneAndUpdate(
@@ -130,11 +156,22 @@ const addAssetToPortfolio = asyncHandler(async (req, res) => {
 
 const deleteAssetFromPortfolio = asyncHandler(async (req, res) => {
   const { selected } = req.body;
-  const portfolio = await Portfolio.findOne({ user: req.user.id });
-  for (const a of selected) {
-    portfolio.assets.id(a.id).deleteOne();
+  if (!Array.isArray(selected) || !selected.length) {
+    res.status(400);
+    throw new Error("No assets selected");
   }
-  await portfolio.save();
+  //Transactions are kept, so profit from sales stays in the totals.
+  await runExclusive(async () => {
+    const portfolio = await Portfolio.findOne({ user: req.user.id });
+    const ids = selected.map((a) => String(a?.id));
+    if (!portfolio || !ids.every((id) => portfolio.assets.id(id))) {
+      res.status(404);
+      throw new Error("Asset not found");
+    }
+    for (const id of ids) portfolio.assets.pull(id);
+    await portfolio.save();
+  });
+  await updateUserPortfolio(req.user.id);
   res.status(201).json(`Asset(s) deleted successfully from portfolio.`);
 });
 
@@ -143,24 +180,49 @@ const deleteAssetFromPortfolio = asyncHandler(async (req, res) => {
 // @access  Private
 
 const editPortfolioAsset = asyncHandler(async (req, res) => {
-  const { name, spent, spentInEur, sharesAmount, customType, profit } =
-    req.body;
-  let newProfit = parseFloat(profit);
-  const portfolio = await Portfolio.findOne({ user: req.user.id });
-  const asset = await portfolio.assets.id(req.params.id);
-  if (asset.profit > 0 && newProfit > 0) {
-    newProfit = newProfit + asset.profit;
-  }
-  asset.name = name ? name : asset.name;
-  asset.spent = spent ? spent : asset.spent;
-  asset.spentInEur = spentInEur ? spentInEur : asset.spentInEur;
-  asset.sharesAmount = sharesAmount ? sharesAmount : asset.sharesAmount;
-  asset.customType = customType ? customType : asset.customType;
-  asset.profit = newProfit ? newProfit : asset.profit;
+  //Dividends and sales are added as transactions, not here.
+  const { name, customType } = req.body;
+  const numbers = {
+    sharesAmount: toNumber(req.body.sharesAmount),
+    spent: toNumber(req.body.spent),
+    spentInEur: toNumber(req.body.spentInEur),
+  };
+  await runExclusive(async () => {
+    const portfolio = await Portfolio.findOne({ user: req.user.id });
+    const asset = portfolio?.assets.id(req.params.id);
+    if (!asset) {
+      res.status(404);
+      throw new Error("Asset not found");
+    }
+    asset.name = name ? name : asset.name;
+    asset.customType = customType ? customType : asset.customType;
 
-  await portfolio.save();
+    //Values set by hand replace what the earlier transactions calculated.
+    //Those transactions keep their profit, but no longer change the holding.
+    const isChanged = Object.entries(numbers).some(
+      ([key, value]) => value !== undefined && value !== asset[key]
+    );
+    if (isChanged) {
+      for (const [key, value] of Object.entries(numbers)) {
+        //These can be 0, for example when all shares are sold.
+        if (value !== undefined) asset[key] = value;
+      }
+      asset.opening = {
+        sharesAmount: asset.sharesAmount,
+        spent: asset.spent,
+        spentInEur: asset.spentInEur,
+        realizedProfit: asset.realizedProfit || 0,
+        profit: asset.profit || 0,
+      };
+      await Transaction.updateMany(
+        { holding: asset._id },
+        { $unset: { holding: 1 } }
+      );
+    }
+    await portfolio.save();
+  });
+  await updateUserPortfolio(req.user.id);
   res.status(201).json(`Asset updated successfully`);
-  console.log(asset);
 });
 
 // @desc    Add goals to portfolio
@@ -202,7 +264,11 @@ const editPortfolioGoals = asyncHandler(async (req, res) => {
   const portfolio = await Portfolio.findOne({
     user: req.user.id,
   });
-  const goal = await portfolio.goals.find((g) => g.year === year.toString());
+  const goal = portfolio?.goals.find((g) => g.year === String(year));
+  if (!goal) {
+    res.status(404);
+    throw new Error("Goals not found");
+  }
 
   goal.valueGrowth = valueGrowth ?? goal.valueGrowth;
   goal.investments = investments ?? goal.investments;

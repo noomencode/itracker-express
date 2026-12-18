@@ -8,6 +8,10 @@ import generateToken from "../utils/generateToken.js";
 
 const authUser = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
+  if (typeof email !== "string" || typeof password !== "string") {
+    res.status(400);
+    throw new Error("Email and password are required");
+  }
   const user = await User.findOne({
     email,
   });
@@ -32,6 +36,10 @@ const authUser = asyncHandler(async (req, res) => {
 
 const registerUser = asyncHandler(async (req, res) => {
   const { name, email, password } = req.body;
+  if (![name, email, password].every((v) => typeof v === "string" && v)) {
+    res.status(400);
+    throw new Error("Name, email and password are required");
+  }
 
   const userExists = await User.findOne({
     email,
@@ -69,6 +77,10 @@ const registerUser = asyncHandler(async (req, res) => {
 
 const changePassword = asyncHandler(async (req, res) => {
   const { oldPassword, newPassword } = req.body;
+  if (![oldPassword, newPassword].every((v) => typeof v === "string" && v)) {
+    res.status(400);
+    throw new Error("Old and new password are required");
+  }
   const user = await User.findById(req.user.id);
   try {
     if (user && (await user.matchPassword(oldPassword))) {

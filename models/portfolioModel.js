@@ -13,6 +13,10 @@ const portfolioSchema = mongoose.Schema(
       valuePreviousClose: { type: Number },
       expenses: { type: Number },
       dividends: { type: Number },
+      //Profit from sales, and the purchase cost of the sold shares.
+      realizedProfit: { type: Number },
+      realizedProfitThisYear: { type: Number },
+      soldCost: { type: Number },
       valueWithCrypto: { type: Number },
       expensesWithCrypto: { type: Number },
     },
@@ -43,6 +47,9 @@ const portfolioSchema = mongoose.Schema(
           type: Number,
         },
         profit: {
+          type: Number,
+        },
+        realizedProfit: {
           type: Number,
         },
         profitWithDividends: {
@@ -76,8 +83,21 @@ const portfolioSchema = mongoose.Schema(
         customType: {
           type: String,
         },
+        //Dividends received.
         profit: {
           type: Number,
+        },
+        //Profit from sales.
+        realizedProfit: {
+          type: Number,
+        },
+        //Values before the transactions that are applied to this holding.
+        opening: {
+          sharesAmount: { type: Number },
+          spent: { type: Number },
+          spentInEur: { type: Number },
+          realizedProfit: { type: Number },
+          profit: { type: Number },
         },
         asset: {
           type: mongoose.Schema.Types.ObjectId,
