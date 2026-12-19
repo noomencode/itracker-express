@@ -255,6 +255,7 @@ const editPortfolioAsset = asyncHandler(async (req, res) => {
         spentInEur: asset.spentInEur,
         realizedProfit: asset.realizedProfit || 0,
         profit: asset.profit || 0,
+        date: new Date(),
       };
       await Transaction.updateMany(
         { holding: asset._id },

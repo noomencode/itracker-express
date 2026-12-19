@@ -47,11 +47,22 @@ const transactionSchema = mongoose.Schema(
     holding: {
       type: mongoose.Schema.Types.ObjectId,
     },
+    //Broker's reference of an imported transaction. The same reference is
+    //never imported twice.
+    reference: {
+      type: String,
+    },
+    //"import" for transactions imported from a statement.
+    source: {
+      type: String,
+    },
   },
   {
     timestamps: true,
   }
 );
+
+transactionSchema.index({ portfolio: 1, reference: 1 });
 
 const Transaction = mongoose.model("Transaction", transactionSchema);
 
