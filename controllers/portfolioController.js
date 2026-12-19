@@ -268,56 +268,43 @@ const editPortfolioAsset = asyncHandler(async (req, res) => {
   res.status(201).json(`Asset updated successfully`);
 });
 
-// @desc    Add goals to portfolio
-// @Route   POST /api/portfolio/goals
+// @desc    Set the goals of a year (added, or changed if the year has goals)
+// @Route   POST or PUT /api/portfolio/goals
 // @access  Private
 
-const addPortfolioGoals = asyncHandler(async (req, res) => {
-  const { year, valueGrowth, investments } = req.body;
-
-  const goals = {
-    year: year,
-    valueGrowth: valueGrowth,
-    investments: investments,
-  };
-
-  const portfolio = await Portfolio.findOneAndUpdate(
-    { user: req.user.id },
-    {
-      $push: {
-        goals: goals,
-      },
-    }
-  );
-  if (portfolio) {
-    res.status(201);
-    res.send(`Goals added to portfolio!`);
-  } else {
+const savePortfolioGoals = asyncHandler(async (req, res) => {
+  const year = Number(req.body.year);
+  const valueGrowth = toNumber(req.body.valueGrowth);
+  const investments = toNumber(req.body.investments);
+  const thisYear = new Date().getFullYear();
+  if (!Number.isInteger(year) || year < 2000 || year > thisYear + 1) {
     res.status(400);
-    throw new Error("Invalid portfolio data");
+    throw new Error("Year is invalid");
   }
-});
-
-// @desc    Edit goals in portfolio
-// @Route   PUT /api/portfolio/goals
-// @access  Private
-
-const editPortfolioGoals = asyncHandler(async (req, res) => {
-  const { year, valueGrowth, investments } = req.body;
-  const portfolio = await Portfolio.findOne({
-    user: req.user.id,
+  if (valueGrowth === undefined || investments === undefined) {
+    res.status(400);
+    throw new Error("Both goals must be numbers");
+  }
+  if (investments < 0 || Math.abs(valueGrowth) > 1e10 || investments > 1e10) {
+    res.status(400);
+    throw new Error("Goals are out of range");
+  }
+  await runExclusive(async () => {
+    const portfolio = await Portfolio.findOne({ user: req.user.id });
+    if (!portfolio) {
+      res.status(404);
+      throw new Error("Portfolio not found");
+    }
+    const goal = portfolio.goals.find((g) => g.year === String(year));
+    if (goal) {
+      goal.valueGrowth = valueGrowth;
+      goal.investments = investments;
+    } else {
+      portfolio.goals.push({ year: String(year), valueGrowth, investments });
+    }
+    await portfolio.save();
   });
-  const goal = portfolio?.goals.find((g) => g.year === String(year));
-  if (!goal) {
-    res.status(404);
-    throw new Error("Goals not found");
-  }
-
-  goal.valueGrowth = valueGrowth ?? goal.valueGrowth;
-  goal.investments = investments ?? goal.investments;
-
-  await portfolio.save();
-  res.status(201).json(`Goals updated successfully`);
+  res.status(201).json("Goals saved");
 });
 
 export {
@@ -327,6 +314,5 @@ export {
   getPortfolio,
   deleteAssetFromPortfolio,
   editPortfolioAsset,
-  addPortfolioGoals,
-  editPortfolioGoals,
+  savePortfolioGoals,
 };

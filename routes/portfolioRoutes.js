@@ -6,8 +6,7 @@ import {
   deleteAssetFromPortfolio,
   editPortfolioAsset,
   addPerformanceHistory,
-  addPortfolioGoals,
-  editPortfolioGoals,
+  savePortfolioGoals,
 } from "../controllers/portfolioController.js";
 import { protect } from "../middleware/authMiddleware.js";
 
@@ -23,7 +22,7 @@ router.route("/assets").put(protect, addAssetToPortfolio);
 router.route("/assets/:id").put(protect, editPortfolioAsset);
 router.route("/assets").delete(protect, deleteAssetFromPortfolio);
 router.route("/history/rebuild").post(protect, yahooLimiter, rebuildPortfolioHistory);
-router.route("/goals").post(protect, addPortfolioGoals);
-router.route("/goals").put(protect, editPortfolioGoals);
+router.route("/goals").post(protect, savePortfolioGoals);
+router.route("/goals").put(protect, savePortfolioGoals);
 
 export default router;
