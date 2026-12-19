@@ -32,7 +32,27 @@ const getPortfolio = asyncHandler(async (req, res) => {
     }).populate("assets.asset");
     if (portfolio) {
       if (portfolio[0]?.assets?.length) {
-        res.json(portfolio);
+        //What the sales of each holding cost and made, for the profit % of
+        //sold holdings.
+        const sales = await Transaction.aggregate([
+          { $match: { portfolio: portfolio[0]._id, type: "Sell" } },
+          {
+            $group: {
+              _id: "$holding",
+              costInEur: { $sum: "$costInEur" },
+              profit: { $sum: "$profit" },
+            },
+          },
+        ]);
+        const byHolding = new Map(sales.map((s) => [String(s._id), s]));
+        const result = portfolio.map((p) => p.toObject());
+        for (const holding of result[0].assets) {
+          const sale = byHolding.get(String(holding._id));
+          if (sale) {
+            holding.sales = { costInEur: sale.costInEur, profit: sale.profit };
+          }
+        }
+        res.json(result);
       } else {
         res.status(400).json("No assets found for user.");
       }
