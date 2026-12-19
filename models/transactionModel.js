@@ -47,12 +47,16 @@ const transactionSchema = mongoose.Schema(
     holding: {
       type: mongoose.Schema.Types.ObjectId,
     },
+    //Split: shares after the split for each share before (10 for 10:1).
+    ratio: {
+      type: Number,
+    },
     //Broker's reference of an imported transaction. The same reference is
     //never imported twice.
     reference: {
       type: String,
     },
-    //"import" for transactions imported from a statement.
+    //"import" for transactions imported from a statement, "yahoo" for splits.
     source: {
       type: String,
     },

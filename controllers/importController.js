@@ -13,6 +13,11 @@ import {
   round,
 } from "../utils/holdings.js";
 import { parseStatement, StatementError } from "../utils/statementParser.js";
+import {
+  fetchSplits,
+  missingSplits,
+  splitTransaction,
+} from "../utils/splits.js";
 
 const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
 
@@ -20,6 +25,7 @@ const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
 const EXCHANGE_SUFFIXES = ["", ".AS", ".DE", ".L", ".PA", ".MI", ".SW", ".TL", ".ST", ".HE", ".CO"];
 
 const keyOf = (row) => `${row.ticker}|${row.currency}`;
+const day = (date) => new Date(date).toISOString().slice(0, 10);
 
 //Tickers chosen by the user, sent as [{ key, ticker }] (object keys may not
 //contain dots, and tickers can).
@@ -310,6 +316,7 @@ const importTransactions = asyncHandler(async (req, res) => {
   }
 
   let imported = 0;
+  let splitsAdded = 0;
   await runExclusive(async () => {
     const portfolio =
       (await Portfolio.findOne({ user: req.user.id })) ||
@@ -411,10 +418,36 @@ const importTransactions = asyncHandler(async (req, res) => {
       prepared.forEach((t) => (t.holding = holding._id));
       const linked = existing.filter((t) => String(t.holding) === String(holding._id));
 
+      //Splits since the first transaction: statements list older purchases
+      //in the shares of the time.
+      const trades = [...linked, ...prepared].filter((t) => t.type !== "Split");
+      let firstDay = trades.map((t) => day(t.date)).sort()[0];
+      //Starting values entered by hand are in the shares of their day.
+      const since = holding.opening?.date || holding.createdAt;
+      if (holding.opening?.sharesAmount > 0 && since && day(since) > firstDay) {
+        firstDay = day(since);
+      }
+      let splits = [];
+      try {
+        splits = await fetchSplits(asset.ticker, firstDay);
+      } catch (error) {
+        //Without splits; a sale that needs one is refused below.
+      }
+      const newSplits = missingSplits(splits, [...linked, ...prepared], firstDay).map(
+        (split) =>
+          new Transaction(
+            splitTransaction({ portfolio: portfolio._id, asset: asset._id, holding: holding._id, split })
+          )
+      );
+
       //Check first on a copy, so that a failing asset changes nothing.
       const check = { ticker: asset.ticker, opening: holding.opening };
       try {
-        replayHolding(check, [...linked.map((t) => t.toObject()), ...prepared.map((t) => t.toObject())]);
+        replayHolding(check, [
+          ...linked.map((t) => t.toObject()),
+          ...prepared.map((t) => t.toObject()),
+          ...newSplits.map((t) => t.toObject()),
+        ]);
       } catch (error) {
         if (!(error instanceof HoldingError)) throw error;
         errors.push({
@@ -424,8 +457,14 @@ const importTransactions = asyncHandler(async (req, res) => {
         if (isNewHolding) portfolio.assets.pull(holding._id);
         continue;
       }
-      replayHolding(holding, [...linked, ...prepared]);
+      replayHolding(holding, [...linked, ...prepared, ...newSplits]);
       for (const t of linked) if (t.isModified()) await t.save();
+      for (const t of newSplits) {
+        await t.save();
+        portfolio.transactions.push({ transaction: t._id });
+      }
+      newTransactions.push(...newSplits);
+      splitsAdded += newSplits.length;
       //Same-day transactions keep the statement's order.
       const start = Date.now();
       for (const [i, t] of prepared.entries()) {
@@ -447,7 +486,7 @@ const importTransactions = asyncHandler(async (req, res) => {
   });
 
   await updateUserPortfolio(req.user.id);
-  res.json({ imported, skipped, errors });
+  res.json({ imported, splitsAdded, skipped, errors });
 });
 
 export { previewImport, importTransactions };
