@@ -26,6 +26,58 @@ const getTopAssets = asyncHandler(async (req, res) => {
   res.json(assets);
 });
 
+// @desc    Stocks that are popular on Yahoo Finance today
+// @Route   GET /api/assets/popular
+// @access  Public
+
+const POPULAR_TTL = 10 * 60 * 1000;
+let popularCache = { at: 0, data: [] };
+
+const toPopular = (q) => ({
+  ticker: q.symbol,
+  name: q.shortName || q.longName || q.symbol,
+  price: q.regularMarketPrice,
+  currency: q.currency,
+  dailyChange: q.regularMarketChangePercent,
+});
+
+const loadPopular = async () => {
+  const noValidation = { validateResult: false };
+  let quotes = [];
+  try {
+    //What people look at most today; only stocks and funds, no indexes or crypto.
+    const trending = await yahooFinance.trendingSymbols("US", { count: 30 }, noValidation);
+    const symbols = (trending?.quotes || []).map((q) => q.symbol).filter(Boolean);
+    if (symbols.length) {
+      const result = await yahooFinance.quote(symbols, {}, noValidation);
+      quotes = (Array.isArray(result) ? result : [result]).filter(
+        (q) => ["EQUITY", "ETF"].includes(q?.quoteType) && Number.isFinite(q?.regularMarketPrice)
+      );
+    }
+  } catch (error) {
+    quotes = [];
+  }
+  if (quotes.length < 8) {
+    //Too few trending stocks: use the most traded ones instead.
+    const actives = await yahooFinance.screener({ scrIds: "most_actives", count: 20 }, undefined, noValidation);
+    const known = new Set(quotes.map((q) => q.symbol));
+    quotes = quotes.concat((actives?.quotes || []).filter((q) => !known.has(q.symbol)));
+  }
+  return quotes.slice(0, 20).map(toPopular);
+};
+
+const getPopularAssets = asyncHandler(async (req, res) => {
+  if (Date.now() - popularCache.at > POPULAR_TTL || !popularCache.data.length) {
+    try {
+      const data = await loadPopular();
+      if (data.length) popularCache = { at: Date.now(), data };
+    } catch (error) {
+      //Keep the last list when Yahoo does not answer.
+    }
+  }
+  res.json(popularCache.data);
+});
+
 // @desc    Fetch single asset
 // @Route   GET /api/assets/findById/:id
 // @access  Private
@@ -220,6 +272,7 @@ const getCurrencyRate = asyncHandler(async (req, res) => {
 });
 
 export {
+  getPopularAssets,
   refreshQuotes,
   getAssets,
   getTopAssets,
