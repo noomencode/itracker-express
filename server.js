@@ -32,6 +32,8 @@ app.listen(
 //Security headers. The API is called from the front-end's own domain, so its
 //responses must be readable from there.
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+//Account statements can be larger than other requests.
+app.use("/api/transactions/import", express.json({ limit: "2mb" }));
 app.use(express.json({ limit: "100kb" }));
 app.use(rejectOperators);
 

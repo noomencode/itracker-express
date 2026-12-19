@@ -34,7 +34,9 @@ transactions, in date order:
 - **Dividend** is stored in EUR. Dividends entered in another currency are
   converted.
 
-Editing a holding's numbers by hand makes them its new starting values.
+Adding an asset with shares saves the purchase as a Buy transaction on the
+purchase date, so every purchase is a transaction. Editing a holding's numbers
+by hand makes them its new starting values.
 
 ### Portfolio totals (`utils/performance.js`)
 
@@ -73,6 +75,50 @@ app shows N/A.
 Each portfolio keeps one history item a month, updated until the month ends.
 Prices are refreshed when a user opens the app (at most every 5 minutes) and
 every 30 minutes in the background while the server runs.
+
+### Importing statements
+
+On the Transactions page, Import CSV reads a Lightyear account statement:
+
+- Buys (cost including the fee), sales (amount after the fee) and dividends
+  (after tax) are imported; deposits, conversions and other rows are listed
+  as not imported.
+- Amounts are converted to EUR at the exchange rate of the transaction's day.
+- Each asset is matched to a Yahoo Finance ticker by portfolio, ISIN and
+  currency; tickers can be changed before importing. Assets that are not in
+  the portfolio are added.
+- Nothing is imported twice: rows with a broker reference imported before, or
+  like a transaction entered by hand (same type, day and number of shares),
+  are skipped. Statements can be imported in any order and again.
+- An asset whose sales are not covered by its purchases is not imported, and
+  the answer says so; import the older statement first.
+- Rows older than a holding's hand-entered starting values are not chosen,
+  because those values probably include them.
+
+### Recalculating history
+
+Recalculate history (Transactions page, and after an import) values every
+finished month since the first transaction again: the holdings are replayed
+from the transactions up to the end of the month and valued at that day's
+closing price and exchange rate from Yahoo Finance. Past years' returns, the
+start of this year and the goals then come from the transactions. It replaces
+the history kept so far. Holdings without past prices are valued at cost and
+listed.
+
+## One-time data fixes
+
+Each shows what it would change and saves only with `--apply`. Add
+`--user <user id>` to limit it to one user. Run them with `MONGO_URI` pointing
+at the right database, in this order:
+
+1. `scripts/fixTransactionDates.js`: transaction dates saved one day early by
+   the old date picker (default time zone Europe/Tallinn).
+2. `scripts/keepSoldProfit.js`: fully sold holdings whose profit was hidden as
+   a negative invested amount.
+3. `scripts/recoverSaleProfit.js`: old sales without profit, worked out from
+   the asset's Buy transactions.
+4. `scripts/openingToBuy.js`: holdings added with a total amount get a Buy
+   transaction (dated when they were added; change the date afterwards).
 
 ## Security
 

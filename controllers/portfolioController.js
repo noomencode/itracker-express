@@ -3,7 +3,12 @@ import Asset from "../models/assetModel.js";
 import Portfolio from "../models/portfolioModel.js";
 import Transaction from "../models/transactionModel.js";
 import { runExclusive, updateUserPortfolio } from "../scripts/addHistory.js";
-import { toNumber, round, eurRate } from "../utils/holdings.js";
+import {
+  toNumber,
+  round,
+  eurRate,
+  replayHolding,
+} from "../utils/holdings.js";
 
 //Amount in EUR, when the form did not send it. Uses the asset's current rate.
 const amountInEur = (spent, spentInEur, asset) => {
@@ -106,58 +111,78 @@ const addPerformanceHistory = asyncHandler(async (req, res) => {
 // @access  Private
 
 const addAssetToPortfolio = asyncHandler(async (req, res) => {
-  const { ticker, name, sharesAmount, spent, customType } = req.body;
-  const tickerExists = await Portfolio.findOne({
-    user: req.user.id,
-    assets: { $elemMatch: { ticker: ticker } },
-  });
-
-  if (tickerExists) {
-    return res.status(400).json("Asset already in portfolio");
+  const { ticker, name, customType } = req.body;
+  const sharesAmount = toNumber(req.body.sharesAmount) ?? 0;
+  const spent = toNumber(req.body.spent) ?? 0;
+  if (sharesAmount < 0 || spent < 0) {
+    res.status(400);
+    throw new Error("Number of shares and amount cannot be negative");
   }
-  const asset = await Asset.findOne({ ticker: ticker });
+  //The purchase is saved as a Buy transaction on this date.
+  const date = req.body.date ? new Date(req.body.date) : new Date();
+  if (Number.isNaN(date.getTime()) || date - Date.now() > 24 * 3600 * 1000) {
+    res.status(400);
+    throw new Error("Purchase date is invalid or in the future");
+  }
+  const asset = await Asset.findOne({ ticker: String(ticker) });
   if (!asset) {
     res.status(404);
     throw new Error("Asset not found");
   }
-  const assetId = asset.id;
   const spentInEur = amountInEur(spent, req.body.spentInEur, asset);
-  const newAsset = {
-    ticker: ticker,
-    name: name,
-    sharesAmount: sharesAmount,
-    spent: spent,
-    spentInEur: spentInEur,
-    customType: customType,
-    asset: assetId,
-    //Transactions change the holding from these values.
-    opening: {
-      sharesAmount: toNumber(sharesAmount) ?? 0,
-      spent: toNumber(spent) ?? 0,
-      spentInEur: toNumber(spentInEur) ?? 0,
-      realizedProfit: 0,
-      profit: 0,
-    },
-  };
-
-  const portfolio = await Portfolio.findOneAndUpdate(
-    //{ user: req.session.user_id },
-    { user: req.user.id },
-    {
-      $push: {
-        assets: newAsset,
-      },
-    },
-    //Users without a portfolio get one with their first asset.
-    { upsert: true, new: true }
-  );
-  if (portfolio) {
-    res.status(201);
-    res.send(`Asset added to portfolio!`);
-  } else {
+  if (sharesAmount > 0 && spentInEur === undefined) {
     res.status(400);
-    throw new Error("Invalid portfolio data");
+    throw new Error("Amount in EUR could not be calculated");
   }
+
+  await runExclusive(async () => {
+    const portfolio =
+      (await Portfolio.findOne({ user: req.user.id })) ||
+      //Users without a portfolio get one with their first asset.
+      new Portfolio({ user: req.user.id });
+    if (portfolio.assets.some((a) => a.ticker === asset.ticker)) {
+      res.status(400);
+      throw new Error("Asset already in portfolio");
+    }
+    portfolio.assets.push({
+      ticker: asset.ticker,
+      name: name,
+      customType: customType,
+      asset: asset._id,
+      sharesAmount: 0,
+      spent: 0,
+      spentInEur: 0,
+      //Everything the holding has comes from its transactions.
+      opening: { sharesAmount: 0, spent: 0, spentInEur: 0, realizedProfit: 0, profit: 0 },
+    });
+    const holding = portfolio.assets[portfolio.assets.length - 1];
+
+    let purchase;
+    if (sharesAmount > 0) {
+      purchase = new Transaction({
+        portfolio: portfolio._id,
+        asset: asset._id,
+        holding: holding._id,
+        type: "Buy",
+        date,
+        amount: sharesAmount,
+        expense: spent,
+        expenseInEur: round(spentInEur),
+        price: round(spent / sharesAmount, 4),
+      });
+      replayHolding(holding, [purchase]);
+      await purchase.save();
+      portfolio.transactions.push({ transaction: purchase._id });
+    }
+    try {
+      await portfolio.save();
+    } catch (error) {
+      if (purchase) await Transaction.deleteOne({ _id: purchase._id });
+      throw error;
+    }
+  });
+  await updateUserPortfolio(req.user.id);
+  res.status(201).send(`Asset added to portfolio!`);
 });
 
 // @desc    Delete asset from portfolio
@@ -230,6 +255,7 @@ const editPortfolioAsset = asyncHandler(async (req, res) => {
         spentInEur: asset.spentInEur,
         realizedProfit: asset.realizedProfit || 0,
         profit: asset.profit || 0,
+        date: new Date(),
       };
       await Transaction.updateMany(
         { holding: asset._id },

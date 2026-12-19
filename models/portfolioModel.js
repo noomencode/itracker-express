@@ -121,6 +121,9 @@ const portfolioSchema = mongoose.Schema(
           spentInEur: { type: Number },
           realizedProfit: { type: Number },
           profit: { type: Number },
+          //When these values were set. Transactions from before it are
+          //probably already included in them.
+          date: { type: Date },
         },
         asset: {
           type: mongoose.Schema.Types.ObjectId,
