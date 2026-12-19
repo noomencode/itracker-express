@@ -3,6 +3,9 @@
 //kept when the holding is deleted.
 
 const EPSILON = 1e-9;
+//Brokers round fractional shares, also after splits: selling up to this many
+//shares more than owned is selling all of them.
+const SELL_TOLERANCE = 1e-6;
 
 class HoldingError extends Error {}
 
@@ -66,7 +69,7 @@ const replayHolding = (holding, transactions) => {
       spent += t.expense || 0;
       spentInEur += t.expenseInEur || 0;
     } else if (t.type === "Sell") {
-      if (t.amount > sharesAmount + EPSILON) {
+      if (t.amount > sharesAmount + SELL_TOLERANCE) {
         const date = new Date(t.date).toISOString().slice(0, 10);
         throw new HoldingError(
           `Cannot sell ${t.amount} shares of ${holding.ticker} on ${date}, only ${round(sharesAmount, 8)} owned then.`
@@ -79,7 +82,7 @@ const replayHolding = (holding, transactions) => {
       sharesAmount -= t.amount;
       spent -= cost;
       spentInEur -= costInEur;
-      if (sharesAmount < EPSILON) {
+      if (sharesAmount < SELL_TOLERANCE) {
         sharesAmount = 0;
         spent = 0;
         spentInEur = 0;
@@ -90,6 +93,9 @@ const replayHolding = (holding, transactions) => {
       realizedProfit += t.profit;
     } else if (t.type === "Dividend") {
       dividends += t.profit || 0;
+    } else if (t.type === "Split" && t.ratio > 0) {
+      //More (or fewer) shares for the same purchase cost.
+      sharesAmount *= t.ratio;
     }
   }
 

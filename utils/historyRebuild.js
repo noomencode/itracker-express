@@ -4,6 +4,7 @@
 //prices. Free of database and network calls, so that it can be tested.
 import { replayHolding, HoldingError } from "./holdings.js";
 import { computeTotals } from "./performance.js";
+import { splitFactorAfter } from "./splits.js";
 
 //Noon UTC on the last day of the month: the same calendar day in Europe and
 //on the server.
@@ -74,7 +75,8 @@ const rebuildHistory = ({ holdings, transactions, priceInEur, now = new Date() }
         }
       }
       if (!(state.sharesAmount > 0)) continue;
-      let price = priceInEur(h.key, endDay);
+      //Past prices are adjusted for later splits; the shares owned then are not.
+      let price = priceInEur(h.key, endDay) * splitFactorAfter(h.transactions, endDay);
       if (!Number.isFinite(price)) {
         missing.push({ ticker: h.ticker, day: endDay });
         price = state.spentInEur / state.sharesAmount;
