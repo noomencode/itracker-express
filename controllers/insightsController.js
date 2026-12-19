@@ -64,15 +64,10 @@ const getInsights = asyncHandler(async (req, res) => {
     throw new Error("Portfolio not found");
   }
   const now = new Date();
-  const transactions = await Transaction.find({ portfolio: portfolio._id })
-    .populate("asset", "type")
-    .lean();
-  //Cryptocurrency is left out, like in the portfolio's main figures.
-  const isCrypto = (asset) => asset?.type === "Cryptocurrency";
-  const counted = transactions.filter((t) => !isCrypto(t.asset));
+  const transactions = await Transaction.find({ portfolio: portfolio._id }).lean();
+  const counted = transactions;
 
   const holdings = portfolio.assets
-    .filter((h) => !isCrypto(h.asset))
     .map((h) => ({
       name: h.name,
       ticker: h.ticker,
