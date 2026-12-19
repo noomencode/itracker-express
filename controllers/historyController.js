@@ -1,6 +1,5 @@
 import asyncHandler from "express-async-handler";
 import YahooFinance from "yahoo-finance2";
-import Asset from "../models/assetModel.js";
 import Portfolio from "../models/portfolioModel.js";
 import Transaction from "../models/transactionModel.js";
 import { runExclusive, updateUserPortfolio } from "../scripts/addHistory.js";
@@ -135,9 +134,7 @@ const rebuildPortfolioHistory = asyncHandler(async (req, res) => {
   });
 
   const current = await Portfolio.findById(portfolio._id);
-  const all = await Transaction.find({ portfolio: current._id })
-    .populate("asset", "type")
-    .lean();
+  const all = await Transaction.find({ portfolio: current._id }).lean();
   const plain = (t) => ({
     type: t.type,
     date: t.date,
@@ -148,17 +145,17 @@ const rebuildPortfolioHistory = asyncHandler(async (req, res) => {
     costInEur: t.costInEur,
     ratio: t.ratio,
     createdAt: t.createdAt,
-    isCrypto: t.asset?.type === "Cryptocurrency",
+    //Cryptocurrency counts like any other asset in all figures.
+    isCrypto: false,
   });
 
   const holdings = [];
   for (const holding of current.assets) {
     if (!market.has(String(holding._id)) && !failed.includes(holding.ticker)) continue;
-    const asset = await Asset.findById(holding.asset);
     holdings.push({
       key: String(holding._id),
       ticker: holding.ticker,
-      isCrypto: asset?.type === "Cryptocurrency",
+      isCrypto: false,
       opening:
         holding.opening?.sharesAmount !== undefined
           ? holding.opening

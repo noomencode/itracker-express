@@ -20,7 +20,8 @@ const calculateCurrentPortfolio = async (portfolio, now = new Date()) => {
       spentInEur: holding.spentInEur,
       priceInEur: asset.priceInEur,
       previousPriceInEur: previousPrice(asset),
-      isCrypto: asset.type === "Cryptocurrency",
+      //Cryptocurrency counts like any other asset in all figures.
+      isCrypto: false,
       createdAt: holding.createdAt,
     });
   }
@@ -31,7 +32,7 @@ const calculateCurrentPortfolio = async (portfolio, now = new Date()) => {
     date: t.date,
     profit: t.profit,
     costInEur: t.costInEur,
-    isCrypto: t.asset?.type === "Cryptocurrency",
+    isCrypto: false,
   }));
   return computeTotals({
     holdings,

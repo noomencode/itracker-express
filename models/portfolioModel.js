@@ -37,6 +37,13 @@ const portfolioSchema = mongoose.Schema(
       totalYieldWithDividendsWithCrypto: { type: Number },
       annualYieldWithCrypto: { type: Number },
     },
+    //Target allocation by the description of holdings (customType).
+    targets: [
+      {
+        group: { type: String, required: true },
+        percent: { type: Number, required: true },
+      },
+    ],
     history: [
       {
         date: {
