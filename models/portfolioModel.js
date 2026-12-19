@@ -8,17 +8,34 @@ const portfolioSchema = mongoose.Schema(
       ref: "User",
       unique: true,
     },
+    //Calculated in utils/performance.js, see there what the fields mean.
+    //Fields without "WithCrypto" leave cryptocurrency out.
     performance: {
       value: { type: Number },
       valuePreviousClose: { type: Number },
       expenses: { type: Number },
       dividends: { type: Number },
+      dividendsThisYear: { type: Number },
       //Profit from sales, and the purchase cost of the sold shares.
       realizedProfit: { type: Number },
       realizedProfitThisYear: { type: Number },
       soldCost: { type: Number },
+      profit: { type: Number },
+      profitWithDividends: { type: Number },
+      totalYield: { type: Number },
+      totalYieldWithDividends: { type: Number },
+      annualYield: { type: Number },
+      investedThisYear: { type: Number },
       valueWithCrypto: { type: Number },
       expensesWithCrypto: { type: Number },
+      realizedProfitWithCrypto: { type: Number },
+      realizedProfitThisYearWithCrypto: { type: Number },
+      soldCostWithCrypto: { type: Number },
+      profitWithCrypto: { type: Number },
+      profitWithDividendsWithCrypto: { type: Number },
+      totalYieldWithCrypto: { type: Number },
+      totalYieldWithDividendsWithCrypto: { type: Number },
+      annualYieldWithCrypto: { type: Number },
     },
     history: [
       {
@@ -36,6 +53,12 @@ const portfolioSchema = mongoose.Schema(
         expenses: {
           type: Number,
           required: true,
+        },
+        worthWithCrypto: {
+          type: Number,
+        },
+        expensesWithCrypto: {
+          type: Number,
         },
         yield: {
           type: Number,
