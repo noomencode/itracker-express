@@ -33,9 +33,18 @@ const transactionValues = (input, asset, res) => {
     fail(res, 400, "Date is missing or invalid");
   }
   if (type === "Dividend") {
-    const profit = toNumber(input.profit);
+    //Dividends are stored in EUR. The form sends the amount in the asset's
+    //currency (dividend), and the EUR amount (profit) when it knows the rate.
+    let profit = toNumber(input.profit);
+    const received = toNumber(input.dividend);
+    if (profit === undefined && received !== undefined) {
+      const rate = eurRate(asset);
+      if (!rate) fail(res, 400, "Dividend in EUR could not be calculated");
+      profit = received * rate;
+    }
     if (profit === undefined) fail(res, 400, "Dividend amount is missing");
-    return { type, date, profit };
+    if (!(profit > 0)) fail(res, 400, "Dividend must be more than 0");
+    return { type, date, profit: round(profit) };
   }
   const amount = toNumber(input.amount);
   const expense = toNumber(input.expense);

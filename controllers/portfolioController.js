@@ -99,7 +99,6 @@ const addPerformanceHistory = asyncHandler(async (req, res) => {
   portfolio.history.push(history);
   await portfolio.save();
   res.status(201).json(`Performance history added to portfolio.`);
-  console.log(portfolio);
 });
 
 // @desc    Add asset to portfolio
@@ -293,7 +292,6 @@ const editPortfolioGoals = asyncHandler(async (req, res) => {
 
   await portfolio.save();
   res.status(201).json(`Goals updated successfully`);
-  console.log(goal);
 });
 
 export {

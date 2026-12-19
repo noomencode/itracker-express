@@ -13,6 +13,14 @@ const limiter = (options) =>
     ...options,
   });
 
+//Requests that go on to Yahoo Finance (search, quotes), so that the app cannot
+//be used to flood it.
+const yahooLimiter = limiter({
+  windowMs: 60 * 1000,
+  limit: 60,
+  message: { message: "Too many requests. Please try again in a minute." },
+});
+
 //Stops guessing passwords. Only failed logins count.
 const loginLimiter = limiter({
   windowMs: 15 * 60 * 1000,
@@ -27,4 +35,4 @@ const registerLimiter = limiter({
   message: { message: "Too many new accounts. Please try again later." },
 });
 
-export { loginLimiter, registerLimiter };
+export { loginLimiter, registerLimiter, yahooLimiter };

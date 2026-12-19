@@ -104,12 +104,19 @@ const addAssetToWatchlist = asyncHandler(async (req, res) => {
 
 const deleteAssetFromWatchlist = asyncHandler(async (req, res) => {
   const { selected } = req.body;
-  const watchlist = await Watchlist.findOne({ user: req.user.id });
-  for (const a of selected) {
-    watchlist.assets.id(a.id).deleteOne();
+  if (!Array.isArray(selected) || !selected.length) {
+    res.status(400);
+    throw new Error("No assets selected");
   }
+  const watchlist = await Watchlist.findOne({ user: req.user.id });
+  const items = selected.map((a) => watchlist?.assets.id(String(a?.id)));
+  if (items.some((item) => !item)) {
+    res.status(404);
+    throw new Error("Asset not found");
+  }
+  items.forEach((item) => item.deleteOne());
   await watchlist.save();
-  res.status(204).json(`Asset(s) deleted successfully from watchlist.`);
+  res.status(204).end();
 });
 
 // @desc    Edit asset in watchlist
@@ -126,12 +133,15 @@ const editWatchlistAsset = asyncHandler(async (req, res) => {
   }
   asset.name = name ? name : asset.name;
   asset.customType = customType ? customType : asset.customType;
-  asset.comment = comment ? comment : asset.comment;
-  asset.targetPrice = targetPrice ? targetPrice : asset.targetPrice;
+  //An empty comment or target price removes it.
+  if (comment !== undefined) asset.comment = comment || undefined;
+  if (targetPrice !== undefined) {
+    const price = parseFloat(targetPrice);
+    asset.targetPrice = Number.isFinite(price) && price > 0 ? price : undefined;
+  }
 
   await watchlist.save();
-  res.status(204).json(`Asset updated successfully`);
-  console.log(asset);
+  res.status(204).end();
 });
 
 export {
