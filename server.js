@@ -2,17 +2,24 @@ import express from "express";
 import connectDB from "./config/db.js";
 import cors from "cors";
 import dotenv from "dotenv";
+import helmet from "helmet";
 import assetRoutes from "./routes/assetRoutes.js";
 import transactionRoutes from "./routes/transactionRoutes.js";
 import portfolioRoutes from "./routes/portfolioRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
 import watchlistRoutes from "./routes/watchlistRoutes.js";
-import { getQuotes } from "././controllers/assetController.js";
 import { notFound, errorHandler } from "./middleware/errorMiddleware.js";
-import { updateAsset } from "./scripts/updateItems.js";
+import { rejectOperators } from "./middleware/securityMiddleware.js";
 import { runCalculationsAndUpdatePortfolio } from "./scripts/addHistory.js";
+import { refreshQuotes } from "./controllers/assetController.js";
 
 dotenv.config();
+
+//Logins cannot be checked without the secret, so do not start without it.
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 16) {
+  console.error("JWT_SECRET is missing or shorter than 16 characters.");
+  process.exit(1);
+}
 
 connectDB();
 const app = express();
@@ -22,9 +29,15 @@ app.listen(
   PORT,
   console.log(`Server running in ${process.env.NODE_ENV} on port ${PORT}`)
 );
-app.use(express.json());
+//Security headers. The API is called from the front-end's own domain, so its
+//responses must be readable from there.
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+app.use(express.json({ limit: "100kb" }));
+app.use(rejectOperators);
 
-app.enable("trust proxy");
+//The app runs behind one proxy on Azure. Trusting only that one keeps the
+//client's address from being faked, which the login limit relies on.
+app.set("trust proxy", 1);
 
 app.use(
   cors({
@@ -45,6 +58,13 @@ app.use("/api/users", userRoutes);
 app.use(notFound);
 app.use(errorHandler);
 
-// getQuotes();
 runCalculationsAndUpdatePortfolio();
-// setInterval(getQuotes, 300000);
+
+//Keeps prices and the monthly history up to date while the server runs, also
+//when nobody opens the app (for example at the end of the year).
+const BACKGROUND_REFRESH = 30 * 60 * 1000;
+setInterval(() => {
+  refreshQuotes().catch((error) =>
+    console.error("Background price refresh failed:", error.message)
+  );
+}, BACKGROUND_REFRESH).unref();

@@ -1,10 +1,18 @@
 import asyncHandler from "express-async-handler";
-import session from "express-session";
 import Asset from "../models/assetModel.js";
 import Portfolio from "../models/portfolioModel.js";
 import Transaction from "../models/transactionModel.js";
 import { runExclusive, updateUserPortfolio } from "../scripts/addHistory.js";
-import { toNumber } from "../utils/holdings.js";
+import { toNumber, round, eurRate } from "../utils/holdings.js";
+
+//Amount in EUR, when the form did not send it. Uses the asset's current rate.
+const amountInEur = (spent, spentInEur, asset) => {
+  const given = toNumber(spentInEur);
+  if (given !== undefined) return given;
+  const amount = toNumber(spent);
+  const rate = eurRate(asset);
+  return amount !== undefined && rate ? round(amount * rate) : undefined;
+};
 
 // @desc    Get current user's portfolio
 // @Route   GET /api/portfolio
@@ -36,7 +44,8 @@ const getPortfolio = asyncHandler(async (req, res) => {
 // @access  Private
 
 const createPortfolio = asyncHandler(async (req, res) => {
-  const { user } = req.body;
+  //Users can only create their own portfolio.
+  const user = req.user.id;
 
   const portfolioExists = await Portfolio.findOne({
     user,
@@ -90,7 +99,6 @@ const addPerformanceHistory = asyncHandler(async (req, res) => {
   portfolio.history.push(history);
   await portfolio.save();
   res.status(201).json(`Performance history added to portfolio.`);
-  console.log(portfolio);
 });
 
 // @desc    Add asset to portfolio
@@ -98,8 +106,7 @@ const addPerformanceHistory = asyncHandler(async (req, res) => {
 // @access  Private
 
 const addAssetToPortfolio = asyncHandler(async (req, res) => {
-  const { ticker, name, sharesAmount, spent, spentInEur, customType } =
-    req.body;
+  const { ticker, name, sharesAmount, spent, customType } = req.body;
   const tickerExists = await Portfolio.findOne({
     user: req.user.id,
     assets: { $elemMatch: { ticker: ticker } },
@@ -114,6 +121,7 @@ const addAssetToPortfolio = asyncHandler(async (req, res) => {
     throw new Error("Asset not found");
   }
   const assetId = asset.id;
+  const spentInEur = amountInEur(spent, req.body.spentInEur, asset);
   const newAsset = {
     ticker: ticker,
     name: name,
@@ -139,7 +147,9 @@ const addAssetToPortfolio = asyncHandler(async (req, res) => {
       $push: {
         assets: newAsset,
       },
-    }
+    },
+    //Users without a portfolio get one with their first asset.
+    { upsert: true, new: true }
   );
   if (portfolio) {
     res.status(201);
@@ -196,6 +206,13 @@ const editPortfolioAsset = asyncHandler(async (req, res) => {
     }
     asset.name = name ? name : asset.name;
     asset.customType = customType ? customType : asset.customType;
+    if (numbers.spent !== undefined && numbers.spentInEur === undefined) {
+      numbers.spentInEur = amountInEur(
+        numbers.spent,
+        undefined,
+        await Asset.findById(asset.asset)
+      );
+    }
 
     //Values set by hand replace what the earlier transactions calculated.
     //Those transactions keep their profit, but no longer change the holding.
@@ -275,7 +292,6 @@ const editPortfolioGoals = asyncHandler(async (req, res) => {
 
   await portfolio.save();
   res.status(201).json(`Goals updated successfully`);
-  console.log(goal);
 });
 
 export {

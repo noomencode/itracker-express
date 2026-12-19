@@ -23,28 +23,22 @@ const region = (result) => {
 //Currencies that Yahoo quotes in 1/100 units.
 const minorCurrencies = { GBp: "GBP", ILA: "ILS", ZAc: "ZAR" };
 
+//Prices are kept at full precision, so that cheap assets keep their value.
+//They are rounded only when shown.
 const calculatePrices = async (result) => {
   if (result.currency === "SEK") {
     const sek_rate = await yahooFinance.quote("SEKEUR=X");
-    result.regularMarketPrice = (
-      result.regularMarketPrice * sek_rate.regularMarketPrice
-    ).toFixed(2);
-    result.regularMarketOpen = (
-      result.regularMarketOpen * sek_rate.regularMarketPrice
-    ).toFixed(2);
-    result.regularMarketPreviousClose = (
-      result.regularMarketPreviousClose * sek_rate.regularMarketPrice
-    ).toFixed(2);
+    const rate = sek_rate.regularMarketPrice;
+    result.regularMarketPrice = result.regularMarketPrice * rate;
+    result.regularMarketOpen = result.regularMarketOpen * rate;
+    result.regularMarketPreviousClose = result.regularMarketPreviousClose * rate;
     result.priceInEur = result.regularMarketPrice;
     result.regularMarketPreviousCloseInEur = result.regularMarketPreviousClose;
   } else if (result.currency === "USD") {
     const usd_rate = await yahooFinance.quote("EUR=X");
-    result.priceInEur = (
-      result.regularMarketPrice * usd_rate.regularMarketPrice
-    ).toFixed(2);
-    result.regularMarketPreviousCloseInEur = (
-      result.regularMarketPreviousClose * usd_rate.regularMarketPreviousClose
-    ).toFixed(2);
+    result.priceInEur = result.regularMarketPrice * usd_rate.regularMarketPrice;
+    result.regularMarketPreviousCloseInEur =
+      result.regularMarketPreviousClose * usd_rate.regularMarketPreviousClose;
   } else if (result.currency === "EUR") {
     result.priceInEur = result.regularMarketPrice;
     result.regularMarketPreviousCloseInEur = result.regularMarketPreviousClose;
@@ -52,14 +46,11 @@ const calculatePrices = async (result) => {
     const currency = minorCurrencies[result.currency] || result.currency;
     const divider = minorCurrencies[result.currency] ? 100 : 1;
     const rate = await yahooFinance.quote(`${currency}EUR=X`);
-    result.priceInEur = (
-      (result.regularMarketPrice / divider) *
-      rate.regularMarketPrice
-    ).toFixed(2);
-    result.regularMarketPreviousCloseInEur = (
+    result.priceInEur =
+      (result.regularMarketPrice / divider) * rate.regularMarketPrice;
+    result.regularMarketPreviousCloseInEur =
       (result.regularMarketPreviousClose / divider) *
-      rate.regularMarketPreviousClose
-    ).toFixed(2);
+      rate.regularMarketPreviousClose;
   }
   return result;
 };

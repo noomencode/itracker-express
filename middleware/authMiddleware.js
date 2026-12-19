@@ -2,54 +2,27 @@ import asyncHandler from "express-async-handler";
 import jwt from "jsonwebtoken";
 import User from "../models/userModel.js";
 
-// const protect = async (req, res, next) => {
-//   const token = req.cookies.token || "";
-//   try {
-//     if (!token) {
-//       return res.status(401).json("Not authorized, no token");
-//     }
-//     const decoded = await jwt.verify(token, process.env.JWT_SECRET);
-//     req.user = await User.findById(decoded.id).select("-password");
-//     next();
-//   } catch (err) {
-//     return res.status(500).json(err.toString());
-//   }
-// };
-
+//Lets the request through only with a valid login token. The front-end logs
+//the user out when this answers 401.
 const protect = asyncHandler(async (req, res, next) => {
-  let token;
-
-  if (
-    req.headers.authorization &&
-    req.headers.authorization.startsWith("Bearer")
-  ) {
-    try {
-      token = req.headers.authorization.split(" ")[1];
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      req.user = await User.findById(decoded.id).select("-password");
-      if (!req.user) {
-        throw new Error("User no longer exists.");
-      }
-    } catch (error) {
-      console.log(error);
-      res.status(401);
-      throw new Error("Not authorized.");
-    }
-    return next();
-  }
-  if (!token) {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith("Bearer ")) {
     res.status(401);
     throw new Error("Not authorized, no token.");
   }
+  try {
+    const decoded = jwt.verify(header.slice(7), process.env.JWT_SECRET, {
+      algorithms: ["HS256"],
+    });
+    req.user = await User.findById(decoded.id).select("-password");
+  } catch (error) {
+    req.user = null;
+  }
+  if (!req.user) {
+    res.status(401);
+    throw new Error("Not authorized.");
+  }
+  next();
 });
-
-// SESSION AUTH
-// const protect = asyncHandler(async (req, res, next) => {
-//   if (!req.session.user_id) {
-//     res.status(401).json("Not allowed.");
-//   } else {
-//     next();
-//   }
-// });
 
 export { protect };
