@@ -3,7 +3,7 @@ import YahooFinance from "yahoo-finance2";
 const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
 
 //Currencies that Yahoo quotes in 1/100 units.
-const minorCurrencies = { GBp: { currency: "GBP", divider: 100 }, ILA: { currency: "ILS", divider: 100 }, ZAc: { currency: "ZAR", divider: 100 } };
+const minorCurrencies = { GBp: { currency: "GBP", divider: 100 }, GBX: { currency: "GBP", divider: 100 }, ILA: { currency: "ILS", divider: 100 }, ZAc: { currency: "ZAR", divider: 100 } };
 
 const DAY = 24 * 3600 * 1000;
 

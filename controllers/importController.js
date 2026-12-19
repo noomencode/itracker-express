@@ -46,6 +46,8 @@ const sameDay = (a, b) =>
 //pence. Returns the factor from the statement's currency to the asset's, or
 //undefined if they do not match.
 const currencyFactor = (rowCurrency, assetCurrency) => {
+  //Pence are written GBX by brokers and GBp by Yahoo.
+  if (rowCurrency === "GBX") rowCurrency = "GBp";
   if (rowCurrency === assetCurrency) return 1;
   if (rowCurrency === "GBP" && assetCurrency === "GBp") return 100;
   if (rowCurrency === "GBp" && assetCurrency === "GBP") return 0.01;

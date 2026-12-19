@@ -76,6 +76,35 @@ Each portfolio keeps one history item a month, updated until the month ends.
 Prices are refreshed when a user opens the app (at most every 5 minutes) and
 every 30 minutes in the background while the server runs.
 
+### Importing statements
+
+On the Transactions page, Import CSV reads a Lightyear account statement:
+
+- Buys (cost including the fee), sales (amount after the fee) and dividends
+  (after tax) are imported; deposits, conversions and other rows are listed
+  as not imported.
+- Amounts are converted to EUR at the exchange rate of the transaction's day.
+- Each asset is matched to a Yahoo Finance ticker by portfolio, ISIN and
+  currency; tickers can be changed before importing. Assets that are not in
+  the portfolio are added.
+- Nothing is imported twice: rows with a broker reference imported before, or
+  like a transaction entered by hand (same type, day and number of shares),
+  are skipped. Statements can be imported in any order and again.
+- An asset whose sales are not covered by its purchases is not imported, and
+  the answer says so; import the older statement first.
+- Rows older than a holding's hand-entered starting values are not chosen,
+  because those values probably include them.
+
+### Recalculating history
+
+Recalculate history (Transactions page, and after an import) values every
+finished month since the first transaction again: the holdings are replayed
+from the transactions up to the end of the month and valued at that day's
+closing price and exchange rate from Yahoo Finance. Past years' returns, the
+start of this year and the goals then come from the transactions. It replaces
+the history kept so far. Holdings without past prices are valued at cost and
+listed.
+
 ## One-time data fixes
 
 Each shows what it would change and saves only with `--apply`. Add
