@@ -34,7 +34,9 @@ transactions, in date order:
 - **Dividend** is stored in EUR. Dividends entered in another currency are
   converted.
 
-Editing a holding's numbers by hand makes them its new starting values.
+Adding an asset with shares saves the purchase as a Buy transaction on the
+purchase date, so every purchase is a transaction. Editing a holding's numbers
+by hand makes them its new starting values.
 
 ### Portfolio totals (`utils/performance.js`)
 
@@ -73,6 +75,21 @@ app shows N/A.
 Each portfolio keeps one history item a month, updated until the month ends.
 Prices are refreshed when a user opens the app (at most every 5 minutes) and
 every 30 minutes in the background while the server runs.
+
+## One-time data fixes
+
+Each shows what it would change and saves only with `--apply`. Add
+`--user <user id>` to limit it to one user. Run them with `MONGO_URI` pointing
+at the right database, in this order:
+
+1. `scripts/fixTransactionDates.js`: transaction dates saved one day early by
+   the old date picker (default time zone Europe/Tallinn).
+2. `scripts/keepSoldProfit.js`: fully sold holdings whose profit was hidden as
+   a negative invested amount.
+3. `scripts/recoverSaleProfit.js`: old sales without profit, worked out from
+   the asset's Buy transactions.
+4. `scripts/openingToBuy.js`: holdings added with a total amount get a Buy
+   transaction (dated when they were added; change the date afterwards).
 
 ## Security
 
