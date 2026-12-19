@@ -220,6 +220,7 @@ const getCurrencyRate = asyncHandler(async (req, res) => {
 });
 
 export {
+  refreshQuotes,
   getAssets,
   getTopAssets,
   getAssetById,

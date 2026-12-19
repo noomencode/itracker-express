@@ -11,6 +11,7 @@ import watchlistRoutes from "./routes/watchlistRoutes.js";
 import { notFound, errorHandler } from "./middleware/errorMiddleware.js";
 import { rejectOperators } from "./middleware/securityMiddleware.js";
 import { runCalculationsAndUpdatePortfolio } from "./scripts/addHistory.js";
+import { refreshQuotes } from "./controllers/assetController.js";
 
 dotenv.config();
 
@@ -58,3 +59,12 @@ app.use(notFound);
 app.use(errorHandler);
 
 runCalculationsAndUpdatePortfolio();
+
+//Keeps prices and the monthly history up to date while the server runs, also
+//when nobody opens the app (for example at the end of the year).
+const BACKGROUND_REFRESH = 30 * 60 * 1000;
+setInterval(() => {
+  refreshQuotes().catch((error) =>
+    console.error("Background price refresh failed:", error.message)
+  );
+}, BACKGROUND_REFRESH).unref();
